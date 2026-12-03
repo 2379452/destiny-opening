@@ -708,6 +708,8 @@
 .do-lore-item i { color: var(--do-dim); font-size: 11px; font-style: normal; }
 .do-lore-manual { min-height: 84px; font-size: 12.5px; line-height: 1.6; }
 .do-prompt-ta { min-height: 92px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; line-height: 1.55; }
+.do-check { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 12.5px; color: var(--do-ink); cursor: pointer; touch-action: manipulation; }
+.do-check input { flex: none; width: 16px; height: 16px; accent-color: var(--do-accent); }
 
 .do-foot {
   display: flex;
@@ -799,6 +801,13 @@
 .do-partner-main span { font-size: 11.5px; color: var(--do-dim); }
 .do-partner-acts { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .do-partner-acts .do-input { width: 72px; min-height: 32px; padding: 4px 8px; font-size: 12px; }
+.do-asc-card { padding: 12px 14px; }
+.do-asc-card > summary { font-size: 13px; font-weight: 600; color: var(--do-ink); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.do-asc-slot { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--do-line); }
+.do-asc-slot-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; font-size: 12px; color: var(--do-dim); }
+.do-asc-row { display: grid; grid-template-columns: 140px 1fr 28px; gap: 6px; align-items: start; margin-bottom: 6px; }
+.do-asc-row .do-input { min-height: 34px; font-size: 12px; padding: 6px 8px; }
+@media (max-width: 640px) { .do-asc-row { grid-template-columns: 1fr 28px; } .do-asc-row textarea { grid-column: 1 / -1; } }
 
 /* ---------- 手机：底部抽屉 ---------- */
 @media (max-width: 640px) {

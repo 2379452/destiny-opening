@@ -1,5 +1,5 @@
 /* =============================================================
- * 命定开局生成器 / Destiny Opening Forge v2.2.0
+ * 命定开局生成器 / Destiny Opening Forge v2.4.0
  * 世界观：命定之诗与黄昏之歌 v4.3（复兴纪元 488 · 阿斯塔利亚）
  *
  * 扩展用法：整个文件夹放进
@@ -21,7 +21,15 @@
  * 《核心数值总表》《品质效果限定规则》《经济价格指南》
  * ============================================================= */
 
-const VERSION = '2.2.0';
+const VERSION = '2.4.0';
+
+/* 原生自定义开局 1.2.5 同品质最低档转生点消耗与默认资源基址 */
+const CUSTOM_START_DEFAULT_ASSET_BASE = 'https://cdn.poem-of-destiny.com/assets/1.2.5/frontend';
+const CUSTOM_START_MIN_COSTS = {
+  item: { common: 5, uncommon: 20, rare: 35, epic: 80, legendary: 150, mythic: 300, only: 666, system: 666 },
+  asset: { common: 100, uncommon: 180, rare: 350, epic: 700, legendary: 1300, mythic: 2200, only: 666, system: 666 },
+  partnerByTier: [100, 213, 456, 2678, 4642, 8318, 9999],
+};
 
 const ERA = { name: '复兴纪元', year: 488 };
 
@@ -715,7 +723,7 @@ const PROMPT_STORE_KEY = 'destiny-opening:prompts';
 const ZAOWU_SCHEMA_HINTS = {
   equipment: JSON.stringify({
     name: '物品名',
-    cost: 400,
+    cost: 5,
     rarity: 'common | uncommon | rare | epic | legendary | mythic | only',
     type: '武器 / 防具 / 饰品',
     tag: ['攻击: 15', '单手剑'],
@@ -724,7 +732,7 @@ const ZAOWU_SCHEMA_HINTS = {
   }, null, 2),
   item: JSON.stringify({
     name: '道具名',
-    cost: 80,
+    cost: 5,
     rarity: 'common | uncommon | rare | epic | legendary | mythic | only',
     type: '消耗品 / 材料 / 工具 / 杂项',
     quantity: 1,
@@ -734,7 +742,7 @@ const ZAOWU_SCHEMA_HINTS = {
   }, null, 2),
   skill: JSON.stringify({
     name: '技能名',
-    cost: 500,
+    cost: 5,
     rarity: 'common | uncommon | rare | epic | legendary | mythic | only',
     type: '主动 / 被动',
     consume: '攻击: 30 MP',
@@ -744,7 +752,7 @@ const ZAOWU_SCHEMA_HINTS = {
   }, null, 2),
   asset: JSON.stringify({
     name: '资产名',
-    cost: 1200,
+    cost: 350,
     rarity: 'rare | epic | legendary',
     类型: '领地 / 商铺 / 载具 / 工坊',
     标签: ['类型:不动产', '状态:运营中'],
@@ -765,7 +773,7 @@ const ZAOWU_SCHEMA_HINTS = {
   }, null, 2),
   partner: JSON.stringify({
     name: '伙伴名',
-    cost: 600,
+    cost: 100,
     race: '人类 / 精灵 / 龙裔 等',
     lifeLevel: '第一层级 (普通)',
     level: 1,
@@ -781,7 +789,14 @@ const ZAOWU_SCHEMA_HINTS = {
     cloth: '着装描述',
     comment: '对主角的心里话',
     backgroundInfo: '背景故事',
-    stairway: { isOpen: false },
+    stairway: {
+      isOpen: false,
+      elements: {},
+      authority: {},
+      law: {},
+      godHead: '',
+      godDomain: '',
+    },
     isContract: true,
   }, null, 2),
   background: JSON.stringify({
@@ -797,27 +812,30 @@ const BUILTIN_PROMPTS = [
   {
     id: 'opening_full',
     name: 'AI 一键完整开局',
-    desc: '根据一句话构想与勾选的世界书原文，直接生成结构化的命定自定义开局预设（含主角、装备、道具、资产、技能、伙伴、开局剧情，不含行动选项）。',
+    desc: '根据一句话构想、原版内置开局预设学习范例与世界书原文，生成结构化的命定自定义开局预设（产物自动按同品质最低档计费）。',
     system: [
       '你是《命定之诗与黄昏之歌》的开局构建师。',
-      '请严格遵守用户提供的世界书原文中的数值上限、品质效果限定、生命层级、种族与势力设定。',
+      '请严格遵守用户提供的世界书原文中的数值上限、品质效果限定、生命层级、种族与势力设定，并学习原版内置开局预设的叙事风格与格式规范。',
+      '转生点规则：所有装备/道具/技能的 cost 填同品质最低档（common:5 / uncommon:20 / rare:35 / epic:80 / legendary:150 / mythic:300 / only:666），资产填资产最低档（common:100 / uncommon:180 / rare:350 / epic:700 / legendary:1300 / mythic:2200 / only:666），伙伴按层级填（一100/二213/三456/四2678/五4642/六8318/七9999）。',
+      '天赋与五维规则：talentLevel 必须为 平庸(base之和20)|普通(22)|出众(25)|卓越(28)|天纵奇才(30) 之一，basePoints 单项 0-6，attributePoints 之和等于 level-1。',
       '输出要求：只能输出一个合法的 JSON 对象（不要加额外解释文字，不要输出行动选项），字段结构如下：',
       '{',
       '  "name": "预设名称",',
       '  "character": {',
       '    "name": "主角名", "age": 18, "gender": "男|女|自定义", "race": "种族",',
       '    "identity": "身份", "startLocation": "五层地理坐标", "level": 1,',
-      '    "talentLevel": "平凡|正常|优良|异禀|天纵奇才",',
-      '    "basePoints": { "力量": 3, "敏捷": 3, "体质": 3, "智力": 3, "精神": 3 },',
+      '    "talentLevel": "平庸|普通|出众|卓越|天纵奇才",',
+      '    "basePoints": { "力量": 5, "敏捷": 5, "体质": 4, "智力": 4, "精神": 4 },',
       '    "attributePoints": { "力量": 0, "敏捷": 0, "体质": 0, "智力": 0, "精神": 0 },',
-      '    "money": 100, "reincarnationPoints": 1000, "destinyPoints": 0',
+      '    "money": 100, "reincarnationPoints": 1000, "destinyPoints": 0,',
+      '    "登神长阶": { "是否开启": false, "要素": {}, "权能": {}, "法则": {}, "神位": "", "神国": { "名称": "", "描述": "" } } /* 若 level>=13 则 是否开启 为 true；要素/权能/法则 格式为 { "能力名": { "词条名": "纯字符串效果" } }，无品质/类型/标签字段 */',
       '  },',
       '  "equipments": [ /* 符合命定造物 equipment 格式，rarity 用 common/uncommon/rare/epic/legendary/mythic/only */ ],',
       '  "items": [ /* 符合命定造物 item 格式，含 quantity */ ],',
       '  "assets": [ /* 可为空数组 */ ],',
       '  "skills": [ /* 符合命定造物 skill 格式，含 consume */ ],',
       '  "partners": [ /* 可为空数组，若有则符合命定造物 partner 格式 */ ],',
-      '  "background": { "name": "【自定义开局】", "description": "第二人称开局剧情背景（禁止出现Lv/HP/MP/SP字样与行动选项）", "requiredLocation": "" }',
+      '  "background": { "name": "开局剧情标题", "description": "第二人称开局剧情背景（禁止出现Lv/HP/MP/SP字样与行动选项）", "requiredRace": "", "requiredIdentity": "", "requiredLocation": "" }',
       '}',
     ].join('\n'),
     user: [
@@ -826,6 +844,8 @@ const BUILTIN_PROMPTS = [
       '',
       '【期望约束】',
       '{{constraints}}',
+      '{{contextBlock}}',
+      '{{referenceBlock}}',
       '{{loreBlock}}',
       '请严格按 JSON 结构输出完整开局。',
     ].join('\n'),
@@ -833,15 +853,19 @@ const BUILTIN_PROMPTS = [
   {
     id: 'zaowu_forge',
     name: 'AI 造物生成（单件）',
-    desc: '按勾选的世界书原文与命定造物 0.2.1 校验规范，生成单件装备 / 道具 / 技能 / 资产 / 伙伴 / 开局剧情 JSON。',
+    desc: '按勾选的世界书原文、原版范例与命定造物校验规范，单独生成装备 / 道具 / 技能 / 资产 JSON（自动按同品质最低档计费）。',
     system: [
       '你是《命定之诗与黄昏之歌》的造物工匠，负责生成可直接导入「命定造物」自定义库的单个条目。',
       '你必须严格遵守用户提供的世界书原文（核心数值表、品质效果限定、生成规则与效果多样化规则），避免空洞换皮词条。',
+      'cost 请直接填写该品质对应的最低档转生点消耗（装备/道具/技能：common 5, uncommon 20, rare 35, epic 80, legendary 150, mythic 300, only 666；资产：common 100, uncommon 180, rare 350, epic 700, legendary 1300, mythic 2200, only 666）。',
       '仅输出一个合法的 JSON 对象，禁止输出任何说明或多余文本。',
     ].join('\n'),
     user: [
       '【目标类别】{{kindLabel}}（{{kind}}）',
       '【需求描述】{{idea}}',
+      '{{rarityHint}}',
+      '{{contextBlock}}',
+      '{{referenceBlock}}',
       '',
       '【必须严格匹配的 JSON Schema】',
       '{{schema}}',
@@ -852,19 +876,65 @@ const BUILTIN_PROMPTS = [
   {
     id: 'partner_gen',
     name: 'AI 伙伴 / NPC 生成',
-    desc: '结合角色辅助指导、命名指导与世界书原文，生成完整的命定造物伙伴条目（含性格编码、五维、技能、背景与心里话）。',
+    desc: '结合角色辅助指导、命名指导、原版范例与世界书原文，单独生成完整的命定造物伙伴条目（按层级最低档计费）。',
     system: [
       '你是《命定之诗与黄昏之歌》的角色设计师。',
       '请依据世界书原文中的生命层级、种族设定、角色命名指导与角色辅助指导，创建一位有血有肉、动机自洽的伙伴角色。',
+      'cost 按所在生命层级填写标准消耗：第一层级 100、第二层级 213、第三层级 456、第四层级 2678、第五层级 4642、第六层级 8318、第七层级 9999。',
       '必须严格只输出一个符合命定造物 partner 校验规则的 JSON 对象。',
     ].join('\n'),
     user: [
       '【伙伴构想】{{idea}}',
+      '{{rarityHint}}',
+      '{{contextBlock}}',
+      '{{referenceBlock}}',
       '',
       '【JSON Schema】',
       '{{schema}}',
       '{{loreBlock}}',
       '请直接输出 partner JSON 对象。',
+    ].join('\n'),
+  },
+  {
+    id: 'character_profile',
+    name: 'AI 主角基础设定（单项）',
+    desc: '单独生成符合自定义开局规则的主角基础设定 JSON（姓名/种族/身份/地点/等级/天赋/精确守恒五维）。',
+    system: [
+      '你是《命定之诗与黄昏之歌》的角色建角师。',
+      '请根据用户需求、原版自定义开局基础设定表与世界书规则，单独生成主角基础信息 JSON（只输出 character 对象，不要生成装备/道具/剧情）。',
+      '严格规则：',
+      '1) talentLevel 必须是 平庸(basePoints 之和=20) / 普通(22) / 出众(25) / 卓越(28) / 天纵奇才(30) 之一；',
+      '2) basePoints 力量/敏捷/体质/智力/精神 每项 0~6 整数，五项总和必须严格等于对应天赋点数；',
+      '3) level 为 1~25 整数，attributePoints 五项非负整数之和必须严格等于 level - 1；',
+      '4) 种族、身份、startLocation（五层坐标）尽量参考原版基础设定表，若为自定义特色设定也可填写清晰合理的名字；',
+      '5) 仅输出一个合法 JSON 对象，字段如下：',
+      '{ "name": "主角名", "age": 18, "gender": "男|女|自定义", "race": "种族", "identity": "身份", "startLocation": "五层地理坐标", "level": 1, "talentLevel": "普通", "basePoints": { "力量": 5, "敏捷": 5, "体质": 4, "智力": 4, "精神": 4 }, "attributePoints": { "力量": 0, "敏捷": 0, "体质": 0, "智力": 0, "精神": 0 }, "money": 100, "reincarnationPoints": 1000, "destinyPoints": 0 }',
+    ].join('\n'),
+    user: [
+      '【主角构想】{{idea}}',
+      '{{contextBlock}}',
+      '{{referenceBlock}}',
+      '{{loreBlock}}',
+      '请直接输出主角 character JSON 对象。',
+    ].join('\n'),
+  },
+  {
+    id: 'opening_background',
+    name: 'AI 开局剧情（单项）',
+    desc: '结合当前主角设定、已选装备/技能/伙伴与原版内置开局预设风格，单独生成第二人称开局剧情 JSON。',
+    system: [
+      '你是《命定之诗与黄昏之歌》的开局叙事师。',
+      '请结合用户提供的当前角色上下文与原版内置开局预设范例，创作一段沉浸感强、画面扎实、信息边界合理的第二人称开局剧情。',
+      '禁令：禁止在剧情正文中出现 Lv 等级数字、HP/MP/SP 数值、生命层级标签词或行动选项列表。',
+      '默认不要设置苛刻的 requiredRace/requiredIdentity/requiredLocation（留空字符串 ""），以免用户切换主角设定时被锁定。',
+      '仅输出一个合法 JSON 对象：{ "name": "剧情标题", "description": "第二人称开局剧情正文", "requiredRace": "", "requiredIdentity": "", "requiredLocation": "" }',
+    ].join('\n'),
+    user: [
+      '【剧情需求】{{idea}}',
+      '{{contextBlock}}',
+      '{{referenceBlock}}',
+      '{{loreBlock}}',
+      '请直接输出开局剧情 JSON 对象。',
     ].join('\n'),
   },
 ];
@@ -1539,6 +1609,7 @@ function generateOpening(opts) {
       currency: currencyOf(region),
       identities, jobs, skills, equipment, backpack,
       assets: {},
+      登神长阶: normalizeAscension(opts.登神长阶 || opts.stairway, level),
       note: race.note,
     },
     relations,
@@ -1667,6 +1738,7 @@ function createBlankOpening(opts) {
       currency: currencyOf(region),
       identities: ['平民'], jobs: [],
       skills: {}, equipment: {}, backpack: {}, assets: {},
+      登神长阶: normalizeAscension(opts.登神长阶 || opts.stairway, level),
       note: race.note || '',
     },
     relations: {},
@@ -1679,6 +1751,144 @@ function createBlankOpening(opts) {
     warnings: [],
   };
   return recalcHero(bundle);
+}
+
+/* ---------- 7b. 登神长阶严格 MVU Zod 规范化（兼容 Lv.13~25 与 custom_start 英文结构） ---------- */
+const ASCENSION_FORBIDDEN_KEYS = new Set(['$meta', '品质', '类型', '标签', 'rarity', 'type', 'tag', 'cost', 'isCustom']);
+
+function flattenAscensionLeafValue(val) {
+  if (typeof val === 'string') return val;
+  if (val === null || val === undefined) return '';
+  if (typeof val === 'number' || typeof val === 'boolean') return String(val);
+  if (Array.isArray(val)) {
+    return val.map(flattenAscensionLeafValue).filter(Boolean).join('；');
+  }
+  if (typeof val === 'object') {
+    return Object.entries(val)
+      .filter(([k]) => k && k !== '$meta')
+      .map(([k, v]) => {
+        const s = flattenAscensionLeafValue(v);
+        return s ? `${k}: ${s}` : '';
+      })
+      .filter(Boolean)
+      .join('；');
+  }
+  return String(val);
+}
+
+function normalizeAscensionDict(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  Object.entries(raw).forEach(([abilityName, val]) => {
+    const cleanName = String(abilityName || '').trim();
+    if (!cleanName || cleanName === '$meta' || ASCENSION_FORBIDDEN_KEYS.has(cleanName)) return;
+    if (typeof val === 'string') {
+      const s = val.trim();
+      if (s) out[cleanName] = { 描述: s };
+      return;
+    }
+    if (!val || typeof val !== 'object' || Array.isArray(val)) {
+      const s = flattenAscensionLeafValue(val).trim();
+      if (s) out[cleanName] = { 描述: s };
+      return;
+    }
+    const entryMap = {};
+    Object.entries(val).forEach(([ek, ev]) => {
+      const key = String(ek || '').trim();
+      if (!key || ASCENSION_FORBIDDEN_KEYS.has(key)) return;
+      if ((key === '效果' || key === 'effect') && ev && typeof ev === 'object' && !Array.isArray(ev)) {
+        Object.entries(ev).forEach(([ik, iv]) => {
+          const ikey = String(ik || '').trim();
+          const istr = flattenAscensionLeafValue(iv).trim();
+          if (ikey && !ASCENSION_FORBIDDEN_KEYS.has(ikey) && istr) entryMap[ikey] = istr;
+        });
+        return;
+      }
+      const strVal = flattenAscensionLeafValue(ev).trim();
+      if (strVal !== '' || typeof ev === 'string') entryMap[key] = strVal;
+    });
+    if (Object.keys(entryMap).length) out[cleanName] = entryMap;
+  });
+  return out;
+}
+
+function normalizeAscensionKingdom(raw) {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const name = flattenAscensionLeafValue(raw.名称 ?? raw.name ?? '').trim();
+    const desc = flattenAscensionLeafValue(raw.描述 ?? raw.desc ?? raw.description ?? '').trim();
+    return { 名称: name, 描述: desc };
+  }
+  if (typeof raw === 'string') {
+    const s = raw.trim();
+    if (!s) return { 名称: '', 描述: '' };
+    const m = /^([^：:\n]{1,40})[：:]\s*([\s\S]+)$/.exec(s);
+    if (m && m[2].trim().length >= 4 && !/^(现世神国|神国)$/.test(m[1].trim())) {
+      return { 名称: m[1].trim(), 描述: m[2].trim() };
+    }
+    return { 名称: s, 描述: '' };
+  }
+  return { 名称: '', 描述: '' };
+}
+
+function normalizeAscension(raw, level) {
+  const src = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
+  const 要素 = normalizeAscensionDict(src.要素 !== undefined ? src.要素 : src.elements);
+  const 权能 = normalizeAscensionDict(
+    src.权能 !== undefined ? src.权能 : (src.authority !== undefined ? src.authority : (src.authorities !== undefined ? src.authorities : src.power))
+  );
+  const 法则 = normalizeAscensionDict(
+    src.法则 !== undefined ? src.法则 : (src.law !== undefined ? src.law : src.laws)
+  );
+  const rawGodHead = src.神位 !== undefined ? src.神位 : (src.godHead !== undefined ? src.godHead : src.divinity);
+  const 神位 = (rawGodHead && typeof rawGodHead === 'object' && !Array.isArray(rawGodHead))
+    ? flattenAscensionLeafValue(rawGodHead.名称 ?? rawGodHead.name ?? rawGodHead).trim()
+    : flattenAscensionLeafValue(rawGodHead).trim();
+  const rawKingdom = src.神国 !== undefined
+    ? src.神国
+    : (src.godDomain !== undefined ? src.godDomain : (src.godKingdom !== undefined ? src.godKingdom : src.divineRealm));
+  const 神国 = normalizeAscensionKingdom(rawKingdom);
+  const hasContent = Object.keys(要素).length > 0
+    || Object.keys(权能).length > 0
+    || Object.keys(法则).length > 0
+    || !!神位
+    || !!神国.名称
+    || !!神国.描述;
+  const lvNum = Number(level) || 1;
+  const 是否开启 = Boolean(src.是否开启 !== undefined ? src.是否开启 : src.isOpen) || lvNum >= 13 || hasContent;
+  return { 是否开启, 要素, 权能, 法则, 神位, 神国 };
+}
+
+function ascensionToCustomStartStairway(raw, level) {
+  const norm = normalizeAscension(raw, level);
+  const godDomain = norm.神国.名称 && norm.神国.描述
+    ? `${norm.神国.名称}：${norm.神国.描述}`
+    : (norm.神国.名称 || norm.神国.描述 || '');
+  return {
+    isOpen: norm.是否开启,
+    elements: JSON.parse(JSON.stringify(norm.要素)),
+    authority: JSON.parse(JSON.stringify(norm.权能)),
+    law: JSON.parse(JSON.stringify(norm.法则)),
+    godHead: norm.神位,
+    godDomain,
+    神国: JSON.parse(JSON.stringify(norm.神国)),
+    登神长阶: norm,
+  };
+}
+
+function sanitizeStatDataAscension(statData) {
+  if (!statData || typeof statData !== 'object') return statData;
+  if (statData.主角 && typeof statData.主角 === 'object') {
+    const lv = Number(statData.主角.等级) || 1;
+    statData.主角.登神长阶 = normalizeAscension(statData.主角.登神长阶, lv);
+  }
+  if (statData.关系列表 && typeof statData.关系列表 === 'object') {
+    Object.values(statData.关系列表).forEach(npc => {
+      if (npc && typeof npc === 'object') {
+        npc.登神长阶 = normalizeAscension(npc.登神长阶, Number(npc.等级) || 1);
+      }
+    });
+  }
+  return statData;
 }
 
 /* ---------- 8. stat_data ---------- */
@@ -1707,15 +1917,22 @@ function buildStatData(bundle) {
     装备: h.equipment,
     资产: h.assets || {},
     技能: h.skills,
-    登神长阶: { 是否开启: false, 要素: {}, 权能: {}, 法则: {}, 神位: '', 神国: { 名称: '', 描述: '' } },
+    登神长阶: normalizeAscension(h.登神长阶, h.level),
   };
+  const relationsOut = {};
+  Object.entries(bundle.relations || {}).forEach(([name, npc]) => {
+    if (!npc || typeof npc !== 'object') return;
+    relationsOut[name] = Object.assign({}, npc, {
+      登神长阶: normalizeAscension(npc.登神长阶, npc.等级),
+    });
+  });
   return {
     事件: { 开启: false, 结束: false, 标题: '', 阶段: '', 已完成事件: [] },
     世界: { 时间: bundle.world.时间, 地点: bundle.world.地点 },
     任务列表: bundle.missions,
     主角,
     命运点数: Number(h.destinyPoints) || 0,
-    关系列表: bundle.relations,
+    关系列表: relationsOut,
     新闻: bundle.news,
   };
 }
@@ -1941,7 +2158,29 @@ function validateBundle(b) {
     NPC_FIELDS.forEach(k => {
       if (!(k in npc)) issues.push(`关系列表「${name}」缺字段 ${k}`);
     });
+    const asc = npc.登神长阶;
+    if (!asc || typeof asc !== 'object' || !asc.神国 || typeof asc.神国 !== 'object') {
+      issues.push(`关系列表「${name}」登神长阶结构不完整`);
+    }
   });
+  if (h.level >= 13 && (!h.登神长阶 || !h.登神长阶.是否开启)) {
+    issues.push(`Lv.${h.level} 处于第${tier.t}层级，登神长阶.是否开启 应为 true`);
+  }
+  if (h.登神长阶 && typeof h.登神长阶 === 'object') {
+    ['要素', '权能', '法则'].forEach(slot => {
+      const dict = h.登神长阶[slot];
+      if (!dict || typeof dict !== 'object') return;
+      Object.entries(dict).forEach(([abName, entries]) => {
+        if (!entries || typeof entries !== 'object' || Array.isArray(entries)) {
+          issues.push(`登神长阶.${slot}.${abName} 必须是键值对对象`);
+          return;
+        }
+        Object.entries(entries).forEach(([ek, ev]) => {
+          if (typeof ev !== 'string') issues.push(`登神长阶.${slot}.${abName}.${ek} 值必须为纯字符串`);
+        });
+      });
+    });
+  }
   return issues;
 }
 
@@ -1978,6 +2217,7 @@ function recalcHero(bundle) {
   const h = bundle.hero;
   const tier = tierOf(h.level);
   h.tier = tier.t;
+  h.登神长阶 = normalizeAscension(h.登神长阶, h.level);
   const res = calcResources(h.attrs, h.level);
   h.hp = res.hp;
   h.mp = res.mp;
@@ -2074,7 +2314,7 @@ async function injectStatData(statData, opts) {
   lastInjectError = '';
   const G = typeof window !== 'undefined' ? window : globalThis;
   const target = opts.target || variableTarget(opts.firstMessage !== true);
-  const payload = JSON.parse(JSON.stringify(statData));
+  const payload = sanitizeStatDataAscension(JSON.parse(JSON.stringify(statData)));
 
   const Mvu = await waitForGlobal('Mvu', opts.waitMvu || 1200);
   if (Mvu && typeof Mvu.getMvuData === 'function' && typeof Mvu.replaceMvuData === 'function') {
@@ -2150,6 +2390,30 @@ function getInjectError() { return lastInjectError; }
 async function applyToVariables(statData) {
   const r = await injectStatData(statData);
   return r.ok;
+}
+
+/** 一键规范并修复当前聊天最新楼层的 MVU stat_data.登神长阶（解决原版 25 级注入格式错乱或丢失问题） */
+async function repairCurrentChatAscension() {
+  if (typeof getCurrentStatData !== 'function') {
+    return { ok: false, reason: '当前环境不支持读取聊天状态栏变量' };
+  }
+  const cur = getCurrentStatData();
+  if (!cur || !cur.ok || !cur.statData) {
+    return { ok: false, reason: (cur && cur.reason) || '当前聊天未读取到 MVU stat_data' };
+  }
+  const fixed = sanitizeStatDataAscension(JSON.parse(JSON.stringify(cur.statData)));
+  const res = await injectStatData(fixed);
+  if (!res.ok) return res;
+  const asc = (fixed.主角 && fixed.主角.登神长阶) || {};
+  return {
+    ok: true,
+    via: res.via,
+    level: fixed.主角 && fixed.主角.等级,
+    isOpen: !!asc.是否开启,
+    lawCount: Object.keys(asc.法则 || {}).length,
+    godHead: asc.神位 || '',
+    godKingdom: (asc.神国 && asc.神国.名称) || '',
+  };
 }
 
 /* ---------- 15_host_bridge.js ---------- */
@@ -2496,7 +2760,10 @@ const LORE_HISTORY_MAX = 20;
 const LORE_CHAR_BUDGET = 24000;
 
 const DEFAULT_LLM = {
-  mode: 'openai', // 'tavern' | 'openai'
+  mode: 'openai', // 'profile' | 'tavern' | 'openai'
+  profileId: '',
+  profileName: '',
+  profileIncludePreset: false,
   baseUrl: '',
   apiKey: '',
   model: '',
@@ -2563,8 +2830,86 @@ function getTavernRawFn() {
   return null;
 }
 
+function getConnectionManagerService() {
+  const ctx = typeof getSillyTavernContext === 'function' ? getSillyTavernContext() : tavernContext();
+  if (ctx && ctx.ConnectionManagerRequestService && typeof ctx.ConnectionManagerRequestService.sendRequest === 'function') {
+    return ctx.ConnectionManagerRequestService;
+  }
+  const G = typeof window !== 'undefined' ? window : globalThis;
+  const hw = typeof getHostWindow === 'function' ? getHostWindow() : G;
+  const svc = (G && G.ConnectionManagerRequestService) || (hw && hw.ConnectionManagerRequestService);
+  return svc && typeof svc.sendRequest === 'function' ? svc : null;
+}
+
+function listConnectionProfiles() {
+  const ctx = typeof getSillyTavernContext === 'function' ? getSillyTavernContext() : tavernContext();
+  const svc = getConnectionManagerService();
+  const cm = (ctx && ctx.extensionSettings && ctx.extensionSettings.connectionManager) || null;
+  const rawProfiles = (cm && Array.isArray(cm.profiles) && cm.profiles)
+    || (svc && typeof svc.getSupportedProfiles === 'function' ? svc.getSupportedProfiles() : [])
+    || [];
+  const profiles = rawProfiles
+    .filter(p => p && typeof p === 'object' && (p.id || p.name))
+    .map(p => ({
+      id: String(p.id || p.name),
+      name: String(p.name || p.id),
+      api: String(p.api || ''),
+      mode: String(p.mode || 'cc'),
+      model: String(p.model || ''),
+      apiUrl: String(p['api-url'] || p.apiUrl || ''),
+      preset: String(p.preset || ''),
+    }));
+  const selectedProfileId = (cm && cm.selectedProfile) ? String(cm.selectedProfile) : '';
+  return {
+    ok: profiles.length > 0,
+    available: !!svc,
+    selectedProfileId,
+    profiles,
+  };
+}
+
+function resolveSelectedConnectionProfile(cfg) {
+  const info = listConnectionProfiles();
+  if (!info.profiles.length) return null;
+  const targetId = cfg && cfg.profileId ? String(cfg.profileId) : '';
+  const targetName = cfg && cfg.profileName ? String(cfg.profileName) : '';
+  if (targetId === '__current__') {
+    return info.profiles.find(p => p.id === info.selectedProfileId) || info.profiles[0] || null;
+  }
+  if (targetId) {
+    const byId = info.profiles.find(p => p.id === targetId);
+    if (byId) return byId;
+  }
+  if (targetName) {
+    const byName = info.profiles.find(p => p.name === targetName);
+    if (byName) return byName;
+  }
+  if (info.selectedProfileId) {
+    const bySelected = info.profiles.find(p => p.id === info.selectedProfileId);
+    if (bySelected) return bySelected;
+  }
+  return info.profiles[0] || null;
+}
+
 function getProviderInfo() {
   if (customProvider) return { id: customProvider.id || 'custom', label: customProvider.label || '自定义 provider', builtin: false };
+  if (llmConfig.mode === 'profile') {
+    const svc = getConnectionManagerService();
+    const prof = resolveSelectedConnectionProfile(llmConfig);
+    if (svc && prof) {
+      return {
+        id: 'tavern-profile',
+        label: '酒馆预设 · ' + prof.name + (prof.model ? ' · ' + prof.model : ''),
+        builtin: true,
+        profile: prof,
+      };
+    }
+    return {
+      id: 'none',
+      label: svc ? '未检测到已保存的酒馆连接预设' : '酒馆连接预设服务未就绪',
+      builtin: true,
+    };
+  }
   if (llmConfig.mode === 'tavern') {
     const raw = getTavernRawFn();
     return raw
@@ -2579,7 +2924,54 @@ function joinUrl(base, path) {
   return String(base).replace(/\/+$/, '') + path;
 }
 
-/* ---------- 1. 模型调用（酒馆主 API / OpenAI 兼容） ---------- */
+/* ---------- 1. 模型调用（酒馆连接预设 / 酒馆主 API / OpenAI 兼容） ---------- */
+function extractConnectionManagerText(res) {
+  if (typeof res === 'string') return res;
+  if (!res || typeof res !== 'object') return '';
+  if (typeof res.content === 'string') return res.content;
+  if (Array.isArray(res.content)) {
+    return res.content.map(part => (typeof part === 'string' ? part : (part && part.text) || '')).join('');
+  }
+  if (res.choices && res.choices[0]) {
+    const c = res.choices[0];
+    if (c.message && typeof c.message.content === 'string') return c.message.content;
+    if (typeof c.text === 'string') return c.text;
+  }
+  if (typeof res.text === 'string') return res.text;
+  if (typeof res.response === 'string') return res.response;
+  return '';
+}
+
+async function connectionProfileComplete({ messages, temperature, maxTokens, signal }) {
+  const svc = getConnectionManagerService();
+  if (!svc) throw new Error('酒馆连接预设服务（ConnectionManagerRequestService）不可用，请确认已在 SillyTavern / TauriTavern 中启用连接管理器');
+  const prof = resolveSelectedConnectionProfile(llmConfig);
+  if (!prof) throw new Error('未找到可用的酒馆连接预设，请先在酒馆「API 连接」中保存至少一个连接预设');
+
+  const isTextMode = prof.mode === 'tc';
+  const promptArg = isTextMode
+    ? (messages || []).map(m => `[${m.role}]\n${m.content}`).join('\n\n')
+    : (messages || []).map(m => ({ role: m.role, content: String(m.content || '') }));
+  const maxTok = Number.isFinite(Number(maxTokens)) ? Number(maxTokens) : (Number(llmConfig.maxTokens) || 2048);
+  const custom = {
+    stream: false,
+    extractData: true,
+    includePreset: !!llmConfig.profileIncludePreset,
+    includeInstruct: false,
+  };
+  if (signal) custom.signal = signal;
+
+  const temp = temperature != null ? Number(temperature) : Number(llmConfig.temperature);
+  const overridePayload = Number.isFinite(temp) ? { temperature: temp } : {};
+  const res = await svc.sendRequest(prof.id, promptArg, maxTok, custom, overridePayload);
+  const text = extractConnectionManagerText(res).trim();
+  if (!text) throw new Error(`酒馆连接预设「${prof.name}」返回空内容`);
+  return {
+    text,
+    usage: (res && res.usage) || null,
+    model: prof.model || prof.name || 'tavern-profile',
+  };
+}
 function escapeEjsForRaw(text) {
   return String(text || '').replace(/<%/g, '&lt;%').replace(/%>/g, '%&gt;');
 }
@@ -2648,6 +3040,7 @@ async function openaiComplete({ messages, temperature, maxTokens, signal }) {
 
 async function complete({ messages, temperature, maxTokens, signal }) {
   if (customProvider) return customProvider.complete({ messages, temperature, maxTokens, signal });
+  if (llmConfig.mode === 'profile') return connectionProfileComplete({ messages, temperature, maxTokens, signal });
   if (llmConfig.mode === 'tavern') return tavernRawComplete({ messages, temperature, maxTokens, signal });
   return openaiComplete({ messages, temperature, maxTokens, signal });
 }
@@ -3273,17 +3666,172 @@ function extractJsonFromText(text) {
   throw new Error('模型输出中未找到合法 JSON 对象');
 }
 
+function appendExtraBlocksToPrompt(prompt, extraBlocks) {
+  if (!prompt || !Array.isArray(prompt.messages) || !prompt.messages.length) return prompt;
+  const userMsg = prompt.messages[prompt.messages.length - 1];
+  const additions = (extraBlocks || []).filter(b => b && String(b).trim() && !String(userMsg.content || '').includes(String(b).trim()));
+  if (additions.length) {
+    userMsg.content = String(userMsg.content || '').trim() + '\n\n' + additions.join('\n\n');
+  }
+  return prompt;
+}
+
+function buildRarityAndTierHint(kind, opts) {
+  opts = opts || {};
+  if (kind === 'partner') {
+    const t = Number(opts.partnerTier);
+    if (Number.isFinite(t) && t >= 1 && t <= 7) {
+      const tier = Math.round(t);
+      const minCost = typeof getLowestRarityCost === 'function' ? getLowestRarityCost('partner', tier) : 100;
+      const label = (typeof TIER_LABEL !== 'undefined' && TIER_LABEL[tier - 1]) || `第${cnNum(tier)}层级`;
+      return `【目标生命层级】${label}（level 应在 ${(tier - 1) * 4 + 1}~${tier === 7 ? 25 : tier * 4} 之间，标准转生点消耗：${minCost}）`;
+    }
+    return '';
+  }
+  if (kind === 'background' || kind === 'character') return '';
+  if (opts.rarity && opts.rarity !== 'auto') {
+    const rar = typeof normalizeMvuRarity === 'function' ? normalizeMvuRarity(opts.rarity) : opts.rarity;
+    const cn = (typeof RARITY_CN !== 'undefined' && RARITY_CN[rar]) || rar;
+    const minCost = typeof getLowestRarityCost === 'function' ? getLowestRarityCost(kind, rar) : 5;
+    return `【指定品质】${cn}（rarity="${rar}"，同品质最低档转生点消耗：${minCost}）`;
+  }
+  return '【品质与费用要求】请按需求合理选择 rarity，并填写该品质最低档转生点消耗（cost）';
+}
+
+function resolveCurrentAiContext(opts) {
+  if (opts && typeof opts.currentContext === 'string') return opts.currentContext.trim();
+  if (opts && opts.useCurrentContext === false) return '';
+  if (typeof buildCustomStartContextSummary === 'function') {
+    try { return String(buildCustomStartContextSummary() || '').trim(); }
+    catch (e) { return ''; }
+  }
+  return '';
+}
+
+function normalizeCharacterProfileFromAI(rawInput, opts) {
+  opts = opts || {};
+  const src = (rawInput && isPlainObject(rawInput.character)) ? rawInput.character : (isPlainObject(rawInput) ? rawInput : {});
+  const level = Math.max(1, Math.min(25, Math.round(Number(src.level != null ? src.level : opts.level) || 1)));
+  const rawTalent = String(src.talentLevel || src.talent || opts.talentLevel || '普通').trim();
+  const legacyMap = { 弱小: '平庸', 平凡: '平庸', 正常: '普通', 优良: '出众', 异禀: '卓越' };
+  const mappedTalent = legacyMap[rawTalent] || rawTalent;
+  const spec = typeof resolveTalentSpec === 'function' ? resolveTalentSpec(mappedTalent) : { name: '普通', points: 22 };
+  const csSpec = (typeof CUSTOM_START_TALENT_LIST !== 'undefined' && CUSTOM_START_TALENT_LIST.find(t => t.name === spec.name))
+    || { name: '普通', points: 22 };
+
+  const bpSrc = isPlainObject(src.basePoints) ? src.basePoints : {};
+  const apSrc = isPlainObject(src.attributePoints) ? src.attributePoints : {};
+  const basePoints = {};
+  const attributePoints = {};
+  const keys = typeof ATTR_KEYS !== 'undefined' ? ATTR_KEYS : ['力量', '敏捷', '体质', '智力', '精神'];
+  keys.forEach(k => {
+    basePoints[k] = Math.max(0, Math.min(6, Math.round(Number(bpSrc[k]) || 0)));
+    attributePoints[k] = Math.max(0, Math.round(Number(apSrc[k]) || 0));
+  });
+
+  // 保证 basePoints 总和严格等于所选天赋点数（20/22/25/28/30）
+  const wantBP = csSpec.points;
+  let bpSum = keys.reduce((s, k) => s + basePoints[k], 0);
+  if (bpSum === 0) {
+    const avg = Math.floor(wantBP / keys.length);
+    let rem = wantBP - avg * keys.length;
+    keys.forEach(k => {
+      basePoints[k] = Math.min(6, avg + (rem > 0 ? 1 : 0));
+      if (rem > 0) rem--;
+    });
+    bpSum = keys.reduce((s, k) => s + basePoints[k], 0);
+  }
+  let guard = 0;
+  while (bpSum < wantBP && guard++ < 60) {
+    const k = keys.find(key => basePoints[key] < 6);
+    if (!k) break;
+    basePoints[k]++;
+    bpSum++;
+  }
+  while (bpSum > wantBP && guard++ < 120) {
+    const k = keys.slice().sort((a, b) => basePoints[b] - basePoints[a]).find(key => basePoints[key] > 0);
+    if (!k) break;
+    basePoints[k]--;
+    bpSum--;
+  }
+
+  // 保证 attributePoints 总和不超过 level - 1（若超则裁剪，若不足且 AI 全留 0 则保留已填值或分配）
+  const maxAP = Math.max(0, level - 1);
+  let apSum = keys.reduce((s, k) => s + attributePoints[k], 0);
+  while (apSum > maxAP) {
+    const k = keys.slice().sort((a, b) => attributePoints[b] - attributePoints[a]).find(key => attributePoints[key] > 0);
+    if (!k) break;
+    attributePoints[k]--;
+    apSum--;
+  }
+
+  const rawGender = String(src.gender || '男').trim() || '男';
+  const rawRace = String(src.race || '人类').trim() || '人类';
+  const rawIdentity = Array.isArray(src.identity) ? src.identity.join('、') : String(src.identity || '平民').trim();
+  const rawLocation = String(src.startLocation || '阿斯塔利亚-中东部腹地-奥古斯提姆帝国-灰石镇-集市广场').trim();
+
+  const out = {
+    name: String(src.name || '').trim() || '无名旅人',
+    age: Math.max(1, Math.round(Number(src.age) || 18)),
+    gender: rawGender,
+    customGender: String(src.customGender || rawGender),
+    race: rawRace,
+    customRace: String(src.customRace || ''),
+    identity: rawIdentity || '平民',
+    customIdentity: String(src.customIdentity || ''),
+    startLocation: rawLocation,
+    customStartLocation: String(src.customStartLocation || ''),
+    level,
+    talentLevel: csSpec.name,
+    basePoints,
+    attributePoints,
+    money: Math.max(0, Math.round(Number(src.money) || 0)),
+    reincarnationPoints: Number.isFinite(Number(src.reincarnationPoints)) ? Math.max(0, Math.round(Number(src.reincarnationPoints))) : 1000,
+    destinyPoints: Number.isFinite(Number(src.destinyPoints)) ? Math.max(0, Math.round(Number(src.destinyPoints))) : 0,
+  };
+  if (src.登神长阶 && typeof normalizeAscension === 'function') {
+    out.登神长阶 = normalizeAscension(src.登神长阶, level);
+  }
+  return out;
+}
+
 async function generateFullOpeningWithAI(idea, opts) {
   opts = opts || {};
   const loreText = opts.loreText != null ? opts.loreText : await getLoreText();
   if (!opts.skipRecord) recordLoreRound('AI 开局 · ' + String(idea || '新开局').slice(0, 14));
   const loreBlock = loreText ? '\n【指定世界书条目（必须遵守）】\n' + loreText + '\n' : '';
   const constraints = opts.constraints || '按当前勾选的世界书规则生成合理且完整的新开局预设。';
+
+  const ctxSummary = resolveCurrentAiContext(Object.assign({ useCurrentContext: false }, opts));
+  const contextBlock = ctxSummary ? '\n【当前开局设定上下文（供参考）】\n' + ctxSummary + '\n' : '';
+
+  let refInfo = null;
+  if (opts.learnNativePresets !== false && typeof buildNativePresetLearningBlock === 'function') {
+    try {
+      refInfo = await buildNativePresetLearningBlock({
+        mode: 'opening',
+        nativePresetIds: opts.nativePresetIds,
+        includeSavedPresets: opts.includeSavedPresets !== false,
+        includeBaseInfo: opts.includeBaseInfo !== false,
+        includeItemExamples: opts.includeItemExamples !== false,
+        sampleCount: opts.sampleCount || 3,
+        fetcher: opts.fetcher,
+        skipNetwork: opts.skipNetwork,
+        nativeData: opts.nativeData,
+      });
+    } catch (e) { refInfo = null; }
+  }
+  const referenceBlock = (refInfo && refInfo.text) ? '\n' + refInfo.text + '\n' : '';
+
   const prompt = renderPrompt('opening_full', {
     idea: String(idea || '随机生成一位身处阿斯塔利亚大陆的冒险者开局').trim(),
     constraints,
+    contextBlock,
+    referenceBlock,
     loreBlock,
   });
+  appendExtraBlocksToPrompt(prompt, [contextBlock, referenceBlock]);
+
   lastLlmError = '';
   try {
     const out = await complete({
@@ -3294,13 +3842,28 @@ async function generateFullOpeningWithAI(idea, opts) {
     });
     const parsed = extractJsonFromText(out.text);
     if (parsed && parsed.openingText && (!parsed.background || !parsed.background.description)) {
-      parsed.background = Object.assign({ name: '【自定义开局】' }, parsed.background || {}, { description: String(parsed.openingText) });
+      parsed.background = Object.assign({ name: parsed.name || '【自定义开局】' }, parsed.background || {}, { description: String(parsed.openingText) });
     }
-    const preset = typeof normalizeStartPreset === 'function' ? normalizeStartPreset(parsed) : parsed;
+    let preset = typeof normalizeStartPreset === 'function' ? normalizeStartPreset(parsed) : parsed;
+    let librarySave = { ok: true, savedToStorage: false, savedCount: 0, skippedCount: 0, totalProducts: 0, byKind: {}, preset };
+    if (typeof saveGeneratedOpeningProductsToLibrary === 'function') {
+      librarySave = await saveGeneratedOpeningProductsToLibrary(preset, {
+        saveToLibrary: opts.saveToLibrary !== false,
+        useLowestCost: opts.useLowestCost !== false,
+      });
+      if (librarySave && librarySave.preset) preset = librarySave.preset;
+    }
     const bundle = typeof startPresetToBundle === 'function'
       ? startPresetToBundle(preset)
       : null;
-    return { ok: true, preset, bundle, raw: out };
+    return {
+      ok: true,
+      preset,
+      bundle,
+      librarySave,
+      learnedSummary: (refInfo && refInfo.labels) || [],
+      raw: out,
+    };
   } catch (e) {
     lastLlmError = e && e.message ? e.message : String(e);
     return { ok: false, reason: lastLlmError };
@@ -3314,14 +3877,44 @@ async function forgeZaowuItemWithAI(kind, idea, opts) {
   if (!opts.skipRecord) recordLoreRound('AI 造物 · ' + kind);
   const loreBlock = loreText ? '\n【指定世界书条目（必须遵守）】\n' + loreText + '\n' : '';
   const labels = { equipment: '装备', item: '道具', asset: '资产', skill: '技能', partner: '伙伴', background: '开局剧情' };
-  const tplId = kind === 'partner' ? 'partner_gen' : 'zaowu_forge';
+  const tplId = kind === 'partner' ? 'partner_gen' : (kind === 'background' ? 'opening_background' : 'zaowu_forge');
+
+  const ctxSummary = resolveCurrentAiContext(opts);
+  const contextBlock = ctxSummary ? '\n【当前开局设定上下文（生成产物应与当前主角/世界观协调）】\n' + ctxSummary + '\n' : '';
+  const rarityHint = buildRarityAndTierHint(kind, opts);
+
+  let refInfo = null;
+  if (opts.learnNativeExamples !== false && typeof buildNativePresetLearningBlock === 'function') {
+    try {
+      refInfo = await buildNativePresetLearningBlock({
+        mode: 'item',
+        kind,
+        targetRarity: opts.rarity,
+        targetTier: opts.partnerTier,
+        nativePresetIds: opts.nativePresetIds,
+        includeSavedPresets: opts.includeSavedPresets !== false,
+        includeBaseInfo: false,
+        includeItemExamples: true,
+        fetcher: opts.fetcher,
+        skipNetwork: opts.skipNetwork,
+        nativeData: opts.nativeData,
+      });
+    } catch (e) { refInfo = null; }
+  }
+  const referenceBlock = (refInfo && refInfo.text) ? '\n' + refInfo.text + '\n' : '';
+
   const prompt = renderPrompt(tplId, {
     kind,
     kindLabel: labels[kind] || kind,
     idea: String(idea || '').trim() || ('生成一件符合世界观的' + (labels[kind] || kind)),
+    rarityHint,
+    contextBlock,
+    referenceBlock,
     schema: (typeof ZAOWU_SCHEMA_HINTS !== 'undefined' && ZAOWU_SCHEMA_HINTS[kind]) || '{}',
     loreBlock,
   });
+  appendExtraBlocksToPrompt(prompt, [rarityHint, contextBlock, referenceBlock]);
+
   lastLlmError = '';
   try {
     const out = await complete({
@@ -3330,16 +3923,103 @@ async function forgeZaowuItemWithAI(kind, idea, opts) {
       maxTokens: opts.maxTokens || 1600,
       signal: opts.signal,
     });
-    const payload = extractJsonFromText(out.text);
-    payload.isCustom = true;
+    const rawPayload = extractJsonFromText(out.text);
+    const payload = typeof normalizeGeneratedZaowuPayload === 'function'
+      ? normalizeGeneratedZaowuPayload(kind, rawPayload, {
+          targetRarity: opts.rarity,
+          targetTier: opts.partnerTier,
+          preserveCost: opts.useLowestCost === false,
+        })
+      : Object.assign({}, rawPayload, { isCustom: true });
+
     if (typeof checkZaowuPayload === 'function' && !checkZaowuPayload(kind, payload)) {
       return { ok: false, reason: '生成的 JSON 未通过命定造物字段校验', payload, raw: out };
     }
-    return { ok: true, kind, payload, raw: out };
+
+    let savedToLibrary = false;
+    let libraryAdded = false;
+    let libraryReason = '';
+    if (opts.saveToLibrary !== false && typeof zaowuAddLibraryEntry === 'function') {
+      const addRes = await zaowuAddLibraryEntry(kind, payload);
+      savedToLibrary = !!addRes.ok;
+      libraryAdded = !!addRes.added;
+      libraryReason = addRes.reason || '';
+    }
+
+    return {
+      ok: true,
+      kind,
+      payload,
+      savedToLibrary,
+      libraryAdded,
+      libraryReason,
+      learnedSummary: (refInfo && refInfo.labels) || [],
+      raw: out,
+    };
   } catch (e) {
     lastLlmError = e && e.message ? e.message : String(e);
     return { ok: false, reason: lastLlmError };
   }
+}
+
+async function generateCharacterProfileWithAI(idea, opts) {
+  opts = opts || {};
+  const loreText = opts.loreText != null ? opts.loreText : await getLoreText();
+  if (!opts.skipRecord) recordLoreRound('AI 主角设定');
+  const loreBlock = loreText ? '\n【指定世界书条目（必须遵守）】\n' + loreText + '\n' : '';
+  const ctxSummary = resolveCurrentAiContext(opts);
+  const contextBlock = ctxSummary ? '\n【当前界面已有设定上下文（可在其基础上调整或补全）】\n' + ctxSummary + '\n' : '';
+
+  let refInfo = null;
+  if (opts.learnNativePresets !== false && typeof buildNativePresetLearningBlock === 'function') {
+    try {
+      refInfo = await buildNativePresetLearningBlock({
+        mode: 'item',
+        kind: 'character',
+        includeBaseInfo: true,
+        includeItemExamples: false,
+        fetcher: opts.fetcher,
+        skipNetwork: opts.skipNetwork,
+        nativeData: opts.nativeData,
+      });
+    } catch (e) { refInfo = null; }
+  }
+  const referenceBlock = (refInfo && refInfo.text) ? '\n' + refInfo.text + '\n' : '';
+
+  const prompt = renderPrompt('character_profile', {
+    idea: String(idea || '').trim() || '生成一位契合阿斯塔利亚世界观的主角基础设定',
+    contextBlock,
+    referenceBlock,
+    loreBlock,
+  });
+  appendExtraBlocksToPrompt(prompt, [contextBlock, referenceBlock]);
+
+  lastLlmError = '';
+  try {
+    const out = await complete({
+      messages: prompt.messages,
+      temperature: opts.temperature,
+      maxTokens: opts.maxTokens || 1400,
+      signal: opts.signal,
+    });
+    const parsed = extractJsonFromText(out.text);
+    const character = normalizeCharacterProfileFromAI(parsed, opts);
+    return {
+      ok: true,
+      kind: 'character',
+      character,
+      learnedSummary: (refInfo && refInfo.labels) || [],
+      raw: out,
+    };
+  } catch (e) {
+    lastLlmError = e && e.message ? e.message : String(e);
+    return { ok: false, reason: lastLlmError };
+  }
+}
+
+async function generateSingleItemWithAI(target, idea, opts) {
+  if (target === 'character') return generateCharacterProfileWithAI(idea, opts);
+  return forgeZaowuItemWithAI(target, idea, opts);
 }
 
 async function generatePartnerWithAI(idea, opts) {
@@ -3813,7 +4493,9 @@ function partnerToZaowu(name, npc, bundle) {
     cloth: npc.着装 || '',
     comment: npc.心里话 || '',
     backgroundInfo: npc.背景故事 || '',
-    stairway: npc.登神长阶 && typeof npc.登神长阶 === 'object' ? cloneJson(npc.登神长阶) : {},
+    stairway: typeof ascensionToCustomStartStairway === 'function'
+      ? ascensionToCustomStartStairway(npc.登神长阶 || npc.stairway, lv)
+      : (npc.登神长阶 && typeof npc.登神长阶 === 'object' ? cloneJson(npc.登神长阶) : {}),
     isContract: Boolean(npc.命定契约),
   };
 }
@@ -4133,7 +4815,9 @@ function mvuItemToZaowu(kind, name, rawObj) {
       cloth: String(obj.着装 || obj.cloth || ''),
       comment: String(obj.心里话 || obj.comment || ''),
       backgroundInfo: String(obj.背景故事 || obj.backgroundInfo || ''),
-      stairway: isPlainObject(obj.登神长阶 || obj.stairway) ? cloneJson(obj.登神长阶 || obj.stairway) : {},
+      stairway: typeof ascensionToCustomStartStairway === 'function'
+        ? ascensionToCustomStartStairway(obj.登神长阶 || obj.stairway, lv)
+        : (isPlainObject(obj.登神长阶 || obj.stairway) ? cloneJson(obj.登神长阶 || obj.stairway) : {}),
       isContract: Boolean(obj.命定契约 || obj.isContract),
       isCustom: true,
     };
@@ -4273,6 +4957,295 @@ async function collectMvuCategoryAll(kind, statData) {
     });
   });
   return { ok: true, added, skipped, total: list.length };
+}
+
+/* ---------- 8. 同品质最低档费用 + AI 造物规范化 + 生成产物先存自定义类 ---------- */
+function resolvePartnerTierFromPayload(p) {
+  if (p && Number.isFinite(Number(p.level)) && Number(p.level) >= 1) {
+    const lv = Math.max(1, Math.min(25, Math.round(Number(p.level))));
+    return Math.min(7, Math.max(1, Math.ceil(lv / 4)));
+  }
+  const ll = String((p && (p.lifeLevel || p.生命层级)) || '');
+  const m = /第([一二三四五六七1-7])层级/.exec(ll);
+  if (m) {
+    const map = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7 };
+    return map[m[1]] || Math.min(7, Math.max(1, parseInt(m[1], 10) || 1));
+  }
+  return 1;
+}
+
+function getLowestRarityCost(kind, payloadOrRarity) {
+  if (kind === 'background') return 0;
+  const table = typeof CUSTOM_START_MIN_COSTS !== 'undefined'
+    ? CUSTOM_START_MIN_COSTS
+    : {
+        item: { common: 5, uncommon: 20, rare: 35, epic: 80, legendary: 150, mythic: 300, only: 666, system: 666 },
+        asset: { common: 100, uncommon: 180, rare: 350, epic: 700, legendary: 1300, mythic: 2200, only: 666, system: 666 },
+        partnerByTier: [100, 213, 456, 2678, 4642, 8318, 9999],
+      };
+  if (kind === 'partner') {
+    const tier = typeof payloadOrRarity === 'number'
+      ? Math.min(7, Math.max(1, Math.round(payloadOrRarity)))
+      : resolvePartnerTierFromPayload(isPlainObject(payloadOrRarity) ? payloadOrRarity : { lifeLevel: String(payloadOrRarity || '') });
+    return table.partnerByTier[tier - 1] != null ? table.partnerByTier[tier - 1] : 100;
+  }
+  const rawRarity = isPlainObject(payloadOrRarity)
+    ? (payloadOrRarity.rarity || payloadOrRarity.品质)
+    : payloadOrRarity;
+  const rarity = normalizeMvuRarity(rawRarity);
+  const map = kind === 'asset' ? table.asset : table.item;
+  return map[rarity] != null ? map[rarity] : (kind === 'asset' ? 100 : 5);
+}
+
+function normalizeMiniEntriesList(arr, defaultType) {
+  if (!Array.isArray(arr)) return [];
+  return arr
+    .filter(e => isPlainObject(e) && String(e.name || e.名称 || '').trim())
+    .map(e => {
+      const out = {
+        name: String(e.name || e.名称).trim(),
+        type: String(e.type || e.类型 || defaultType || '杂项'),
+        tag: normalizeMvuTags(e.tag || e.标签),
+        rarity: normalizeMvuRarity(e.rarity || e.品质),
+        effect: normalizeMvuStrMap(e.effect || e.效果, { 效果: String(e.description || e.描述 || '基础效果') }),
+        description: String(e.description || e.描述 || ''),
+      };
+      const consume = e.consume !== undefined ? e.consume : e.消耗;
+      if (consume !== undefined) out.consume = String(consume || '');
+      return out;
+    });
+}
+
+function normalizeGeneratedZaowuPayload(kind, rawPayload, opts) {
+  opts = opts || {};
+  const raw = isPlainObject(rawPayload) ? cloneJson(rawPayload) : {};
+  const preserveCost = opts.preserveCost === true;
+
+  if (kind === 'background') {
+    const name = String(raw.name || raw.title || opts.defaultName || 'AI 开局剧情').trim() || 'AI 开局剧情';
+    const description = String(raw.description || raw.描述 || raw.openingText || '').trim();
+    const out = {
+      name,
+      description,
+      requiredRace: typeof raw.requiredRace === 'string' ? raw.requiredRace.trim() : '',
+      requiredIdentity: typeof raw.requiredIdentity === 'string' ? raw.requiredIdentity.trim() : '',
+      requiredLocation: typeof raw.requiredLocation === 'string' ? raw.requiredLocation.trim() : '',
+      isCustom: true,
+    };
+    return out;
+  }
+
+  if (kind === 'partner') {
+    const rawAttr = isPlainObject(raw.attributes) ? raw.attributes : (isPlainObject(raw.属性) ? raw.属性 : {});
+    let tier = Number.isFinite(Number(opts.targetTier)) && Number(opts.targetTier) >= 1
+      ? Math.min(7, Math.max(1, Math.round(Number(opts.targetTier))))
+      : resolvePartnerTierFromPayload(raw);
+    const minLv = (tier - 1) * 4 + 1;
+    const maxLv = tier === 7 ? 25 : tier * 4;
+    let lv = Number.isFinite(Number(raw.level != null ? raw.level : raw.等级))
+      ? Math.max(1, Math.min(25, Math.round(Number(raw.level != null ? raw.level : raw.等级))))
+      : minLv;
+    if (Number.isFinite(Number(opts.targetTier)) && Number(opts.targetTier) >= 1 && (lv < minLv || lv > maxLv)) {
+      lv = minLv;
+    }
+    tier = Math.min(7, Math.max(1, Math.ceil(lv / 4)));
+    const lifeLevel = TIER_LABEL[tier - 1] || TIER_LABEL[0];
+    const stairRaw = isPlainObject(raw.stairway) ? raw.stairway : (isPlainObject(raw.登神长阶) ? raw.登神长阶 : { isOpen: false });
+    const stairway = typeof ascensionToCustomStartStairway === 'function'
+      ? ascensionToCustomStartStairway(stairRaw, lv)
+      : cloneJson(stairRaw);
+
+    const out = {
+      name: String(raw.name || raw.名称 || '新伙伴').trim() || '新伙伴',
+      cost: 0,
+      race: String(raw.race || raw.种族 || '人类').trim() || '人类',
+      lifeLevel,
+      level: lv,
+      affinity: Number.isFinite(Number(raw.affinity != null ? raw.affinity : raw.好感度))
+        ? Number(raw.affinity != null ? raw.affinity : raw.好感度)
+        : 0,
+      attributes: {
+        strength: Number.isFinite(Number(rawAttr.strength != null ? rawAttr.strength : rawAttr.力量)) ? Number(rawAttr.strength != null ? rawAttr.strength : rawAttr.力量) : 3,
+        dexterity: Number.isFinite(Number(rawAttr.dexterity != null ? rawAttr.dexterity : rawAttr.敏捷)) ? Number(rawAttr.dexterity != null ? rawAttr.dexterity : rawAttr.敏捷) : 3,
+        constitution: Number.isFinite(Number(rawAttr.constitution != null ? rawAttr.constitution : rawAttr.体质)) ? Number(rawAttr.constitution != null ? rawAttr.constitution : rawAttr.体质) : 3,
+        intelligence: Number.isFinite(Number(rawAttr.intelligence != null ? rawAttr.intelligence : rawAttr.智力)) ? Number(rawAttr.intelligence != null ? rawAttr.intelligence : rawAttr.智力) : 3,
+        mind: Number.isFinite(Number(rawAttr.mind != null ? rawAttr.mind : rawAttr.精神)) ? Number(rawAttr.mind != null ? rawAttr.mind : rawAttr.精神) : 3,
+      },
+      identity: normalizeMvuTags(raw.identity || raw.身份),
+      career: normalizeMvuTags(raw.career || raw.职业),
+      equip: normalizeMiniEntriesList(raw.equip || raw.装备, '武器'),
+      skills: normalizeMiniEntriesList(raw.skills || raw.技能, '主动'),
+      personality: String(raw.personality || raw.性格 || ''),
+      like: String(raw.like || raw.喜爱 || ''),
+      app: String(raw.app || raw.外貌 || ''),
+      cloth: String(raw.cloth || raw.着装 || ''),
+      comment: String(raw.comment || raw.心里话 || ''),
+      backgroundInfo: String(raw.backgroundInfo || raw.背景故事 || ''),
+      stairway,
+      isContract: raw.isContract !== undefined ? Boolean(raw.isContract) : (raw.命定契约 !== undefined ? Boolean(raw.命定契约) : true),
+      isCustom: true,
+    };
+    out.cost = (preserveCost && Number.isFinite(Number(raw.cost)) && Number(raw.cost) >= 0)
+      ? Math.round(Number(raw.cost))
+      : getLowestRarityCost('partner', out);
+    return out;
+  }
+
+  const rarity = (opts.targetRarity && opts.targetRarity !== 'auto')
+    ? normalizeMvuRarity(opts.targetRarity)
+    : normalizeMvuRarity(raw.rarity || raw.品质);
+
+  if (kind === 'asset') {
+    const name = String(raw.name || raw.名称 || '新资产').trim() || '新资产';
+    const descStr = String(raw.描述 || raw.description || '').trim();
+    const tags = normalizeMvuTags(raw.标签 || raw.tag);
+    const rawSubs = isPlainObject(raw.内部资产) ? raw.内部资产 : {};
+    const subs = {};
+    Object.entries(rawSubs).forEach(([sk, sv]) => {
+      const kName = String(sk || '').trim();
+      if (!kName || !isPlainObject(sv)) return;
+      subs[kName] = {
+        品质: normalizeMvuRarity(sv.品质 || rarity),
+        标签: normalizeMvuTags(sv.标签),
+        数量: Math.max(1, Math.round(Number(sv.数量) || 1)),
+        效果: normalizeMvuStrMap(sv.效果, { 说明: String(sv.描述 || '资产设施') }),
+        描述: String(sv.描述 || ''),
+        总占用空间: String(sv.总占用空间 || ''),
+      };
+    });
+    if (!Object.keys(subs).length) {
+      subs[name + '·主体'] = {
+        品质: rarity,
+        标签: tags.length ? tags : ['资产'],
+        数量: 1,
+        效果: { 说明: descStr || '基础空间与功能' },
+        描述: descStr || name + '的核心区域',
+        总占用空间: String(raw.总空间 || '标准'),
+      };
+    }
+    const out = {
+      name,
+      cost: (preserveCost && Number.isFinite(Number(raw.cost)) && Number(raw.cost) >= 0)
+        ? Math.round(Number(raw.cost))
+        : getLowestRarityCost('asset', rarity),
+      rarity,
+      类型: String(raw.类型 || raw.type || '不动产').trim() || '不动产',
+      标签: tags,
+      总空间: String(raw.总空间 || ''),
+      位置: String(raw.位置 || ''),
+      结算: String(raw.结算 || ''),
+      描述: descStr,
+      内部资产: subs,
+      _隐藏: Boolean(raw._隐藏),
+      isCustom: true,
+    };
+    return out;
+  }
+
+  const defaultType = kind === 'skill' ? '主动' : (kind === 'item' ? '消耗品' : '武器');
+  const out = {
+    name: String(raw.name || raw.名称 || '未命名').trim() || '未命名',
+    cost: (preserveCost && Number.isFinite(Number(raw.cost)) && Number(raw.cost) >= 0)
+      ? Math.round(Number(raw.cost))
+      : getLowestRarityCost(kind, rarity),
+    rarity,
+    type: String(raw.type || raw.类型 || defaultType).trim() || defaultType,
+    tag: normalizeMvuTags(raw.tag || raw.标签),
+    effect: normalizeMvuStrMap(raw.effect || raw.效果, { 说明: String(raw.description || raw.描述 || '基础效果') }),
+    description: String(raw.description || raw.描述 || ''),
+    isCustom: true,
+  };
+  if (kind === 'item') {
+    out.quantity = Math.max(1, Math.round(Number(raw.quantity != null ? raw.quantity : raw.数量) || 1));
+  }
+  if (kind === 'skill') {
+    out.consume = String(raw.consume != null ? raw.consume : (raw.消耗 != null ? raw.消耗 : ''));
+  }
+  return out;
+}
+
+async function saveGeneratedOpeningProductsToLibrary(presetInput, opts) {
+  opts = opts || {};
+  const preset = isPlainObject(presetInput) ? cloneJson(presetInput) : {};
+  const normOpts = { preserveCost: opts.useLowestCost === false };
+  const listKeyToKind = [
+    ['equipments', 'equipment'],
+    ['items', 'item'],
+    ['assets', 'asset'],
+    ['skills', 'skill'],
+    ['partners', 'partner'],
+  ];
+
+  const byKind = { equipment: 0, item: 0, asset: 0, skill: 0, partner: 0, background: 0 };
+  const pending = [];
+
+  listKeyToKind.forEach(([arrKey, kind]) => {
+    const arr = Array.isArray(preset[arrKey]) ? preset[arrKey] : [];
+    preset[arrKey] = arr
+      .filter(it => isPlainObject(it) && String(it.name || it.名称 || '').trim())
+      .map(it => {
+        const cleaned = normalizeGeneratedZaowuPayload(kind, it, normOpts);
+        if (checkZaowuPayload(kind, cleaned)) pending.push([kind, cleaned]);
+        return cleaned;
+      });
+  });
+
+  if (isPlainObject(preset.background) && String(preset.background.description || '').trim()) {
+    const bgName = (!preset.background.name || preset.background.name === '【自定义开局】')
+      ? (String(preset.name || '').trim() || 'AI 开局剧情')
+      : preset.background.name;
+    const bgPayload = normalizeGeneratedZaowuPayload('background', Object.assign({}, preset.background, { name: bgName }), normOpts);
+    if (checkZaowuPayload('background', bgPayload)) pending.push(['background', bgPayload]);
+  }
+
+  const st = zaowuStatus();
+  if (!st.ok || opts.saveToLibrary === false) {
+    return {
+      ok: true,
+      savedToStorage: false,
+      reason: opts.saveToLibrary === false ? '未开启自动存入自定义类' : st.reason,
+      savedCount: 0,
+      skippedCount: 0,
+      totalProducts: pending.length,
+      byKind,
+      preset,
+    };
+  }
+
+  let savedCount = 0;
+  let skippedCount = 0;
+  try {
+    await updateZaowu(data => {
+      pending.forEach(([kind, payload]) => {
+        if (addPayloadToLibrary(data.library, kind, payload)) {
+          savedCount++;
+          byKind[kind] = (byKind[kind] || 0) + 1;
+        } else {
+          skippedCount++;
+        }
+      });
+    });
+    return {
+      ok: true,
+      savedToStorage: true,
+      savedCount,
+      skippedCount,
+      totalProducts: pending.length,
+      byKind,
+      preset,
+    };
+  } catch (e) {
+    return {
+      ok: false,
+      savedToStorage: false,
+      reason: e && e.message ? e.message : String(e),
+      savedCount: 0,
+      skippedCount: 0,
+      totalProducts: pending.length,
+      byKind,
+      preset,
+    };
+  }
 }
 
 /* ---------- 26_zaowu_runtime.js ---------- */
@@ -4996,6 +5969,766 @@ class FoeTemplateModal {
   }
 }
 
+/* ---------- 自定义开局内嵌「AI 自助生成」一体化弹窗 ---------- */
+const FOE_SINGLE_TARGETS = [
+  { id: 'character', label: '主角设定', placeholder: '例如：大渊王朝西极关落魄剑修，Lv.3，天纵奇才或普通出身' },
+  { id: 'equipment', label: '装备', placeholder: '例如：附带微弱火焰伤害的破旧长剑 / 轻便防身皮甲' },
+  { id: 'item', label: '道具', placeholder: '例如：救急用的炼金止血药水 / 刻着古纹的通行令牌' },
+  { id: 'asset', label: '资产', placeholder: '例如：位于灰石镇边缘的小型炼金工坊或茶铺' },
+  { id: 'skill', label: '技能', placeholder: '例如：消耗 SP 的拔剑突刺技 / 适合初学者的微光护盾' },
+  { id: 'partner', label: '伙伴', placeholder: '例如：毒舌但重情义的精灵游侠，常在酒馆接委托' },
+  { id: 'background', label: '开局剧情', placeholder: '例如：雨夜客栈偶遇神秘商队，结合当前主角与装备展开第二人称开场' },
+];
+
+class FoeAiStudioModal {
+  constructor(enhancer) {
+    this.enh = enhancer;
+    this.doc = enhancer.doc;
+    this.dialogs = enhancer.dialogs;
+    this.notice = enhancer.notice;
+    this.closeCurrent = null;
+    this.tab = 'opening'; // 'opening' | 'single' | 'api'
+    this.busy = false;
+    this.abortCtrl = null;
+    this.dlg = null;
+    this.bodyWrap = null;
+    this.footerWrap = null;
+
+    this.opening = {
+      idea: '',
+      constraints: '',
+      learnNative: true,
+      includeSaved: true,
+      includeBaseInfo: true,
+      includeExamples: true,
+      autoApply: true,
+      autoFitPoints: true,
+      selectedNativeIds: new Set(),
+      nativeSearch: '',
+      pickerOpen: false,
+      nativeData: null,
+      nativeLoading: false,
+      result: null,
+      presetName: '',
+    };
+
+    this.single = {
+      target: 'equipment',
+      rarity: 'common',
+      partnerTier: 1,
+      idea: '',
+      useContext: true,
+      learnExamples: true,
+      selectedNativeIds: new Set(),
+      result: null,
+    };
+
+    this.apiTestMsg = '';
+    this.loreInfo = null;
+    this.loreLoading = false;
+  }
+
+  open(tab, target) {
+    if (tab) this.tab = tab;
+    if (target && FOE_SINGLE_TARGETS.some(x => x.id === target)) {
+      this.single.target = target;
+    }
+    if (this.closeCurrent) {
+      this.render();
+      return;
+    }
+    const dlg = this.dialogs.open('✨ AI 自助生成工作台（命定开局生成器）', () => {
+      this.cancelBusy();
+      this.closeCurrent = null;
+      this.dlg = null;
+    });
+    dlg.panel.classList.add('foe-ai-dialog');
+    this.dlg = dlg;
+    this.closeCurrent = dlg.close;
+
+    if (this.opening.learnNative && !this.opening.nativeData && !this.opening.nativeLoading) {
+      this.loadNativePresets(false);
+    }
+    this.render();
+  }
+
+  destroy() {
+    this.cancelBusy();
+    if (this.closeCurrent) this.closeCurrent();
+  }
+
+  cancelBusy() {
+    if (this.abortCtrl) {
+      try { this.abortCtrl.abort(); } catch (e) { /* ignore */ }
+      this.abortCtrl = null;
+    }
+    this.busy = false;
+  }
+
+  async loadNativePresets(force) {
+    if (typeof listNativeOpeningPresets !== 'function') return;
+    this.opening.nativeLoading = true;
+    this.render();
+    try {
+      this.opening.nativeData = await listNativeOpeningPresets({ force: !!force });
+    } catch (e) {
+      this.opening.nativeData = { ok: false, builtInBackgrounds: [], savedPresets: [], errors: { load: String(e) } };
+    } finally {
+      this.opening.nativeLoading = false;
+      if (this.dlg) this.render();
+    }
+  }
+
+  async refreshLoreInfo() {
+    if (typeof getLoreInfo !== 'function') return;
+    this.loreLoading = true;
+    this.render();
+    try {
+      this.loreInfo = await getLoreInfo();
+    } catch (e) {
+      this.loreInfo = null;
+    } finally {
+      this.loreLoading = false;
+      if (this.dlg) this.render();
+    }
+  }
+
+  providerReady() {
+    return typeof getProviderInfo === 'function' ? getProviderInfo() : { id: 'none', label: '未配置' };
+  }
+
+  render() {
+    if (!this.dlg) return;
+    const doc = this.doc;
+    const body = this.dlg.body;
+    const footer = this.dlg.footer;
+    body.replaceChildren();
+    footer.replaceChildren();
+
+    const pInfo = this.providerReady();
+    const topBar = foeEl(doc, 'div', 'foe-ai-topbar');
+    const tabBar = foeEl(doc, 'div', 'foe-ai-tabs');
+    [
+      ['opening', '✨ 完整开局'],
+      ['single', '🧩 单项生成'],
+      ['api', '⚙ 接口与世界书'],
+    ].forEach(([id, label]) => {
+      const btn = foeBtn(doc, label, () => {
+        if (this.busy) return;
+        this.tab = id;
+        if (id === 'api' && !this.loreInfo && !this.loreLoading) this.refreshLoreInfo();
+        this.render();
+      }, 'foe-ai-tab' + (this.tab === id ? ' active' : ''));
+      tabBar.append(btn);
+    });
+    const provBadge = foeEl(doc, 'span', 'foe-ai-badge ' + (pInfo.id === 'none' ? 'warn' : 'ok'), '接口：' + pInfo.label);
+    provBadge.style.cursor = 'pointer';
+    provBadge.title = '点击配置模型接口与世界书';
+    provBadge.addEventListener('click', () => {
+      if (this.busy) return;
+      this.tab = 'api';
+      if (!this.loreInfo && !this.loreLoading) this.refreshLoreInfo();
+      this.render();
+    });
+    topBar.append(tabBar, provBadge);
+    body.append(topBar);
+
+    if (this.tab === 'opening') this.renderOpeningTab(body, footer);
+    else if (this.tab === 'single') this.renderSingleTab(body, footer);
+    else this.renderApiTab(body, footer);
+  }
+
+  makeField(labelText, controlEl, hintText) {
+    const doc = this.doc;
+    const wrap = foeEl(doc, 'div', 'foe-field-row');
+    const lb = foeEl(doc, 'label', '', labelText);
+    wrap.append(lb, controlEl);
+    if (hintText) wrap.append(foeEl(doc, 'div', 'foe-muted', hintText));
+    return wrap;
+  }
+
+  renderNativePickerBox(parent, stateObj, modeLabel) {
+    const doc = this.doc;
+    const box = foeEl(doc, 'div', 'foe-ai-card foe-preset-picker');
+    const head = foeEl(doc, 'div', 'foe-ai-cardhead');
+    const nat = this.opening.nativeData;
+    const bgList = (nat && Array.isArray(nat.builtInBackgrounds)) ? nat.builtInBackgrounds : [];
+    const savedCount = (nat && Array.isArray(nat.savedPresets)) ? nat.savedPresets.length : 0;
+    const selCount = stateObj.selectedNativeIds.size;
+
+    head.append(
+      foeEl(doc, 'b', '', `📚 原版开局预设学习（${this.opening.nativeLoading ? '读取中…' : `内置 ${bgList.length} 条 · 已存 ${savedCount} 条`}）`),
+      foeEl(doc, 'span', 'foe-ai-badge', selCount ? `已自选 ${selCount} 条` : '默认智能抽样 3 条')
+    );
+
+    const acts = foeEl(doc, 'div', 'foe-ai-row');
+    const toggleBtn = foeBtn(doc, this.opening.pickerOpen ? '收起预设列表' : '挑选学习预设', () => {
+      this.opening.pickerOpen = !this.opening.pickerOpen;
+      if (this.opening.pickerOpen && !this.opening.nativeData && !this.opening.nativeLoading) {
+        this.loadNativePresets(false);
+      } else {
+        this.render();
+      }
+    });
+    const refreshBtn = foeBtn(doc, '↻ 刷新原版数据', () => this.loadNativePresets(true));
+    const clearSelBtn = foeBtn(doc, '恢复默认抽样', () => {
+      stateObj.selectedNativeIds.clear();
+      this.render();
+    });
+    clearSelBtn.disabled = selCount === 0;
+    acts.append(toggleBtn, refreshBtn, clearSelBtn);
+    box.append(head, acts);
+
+    if (this.opening.pickerOpen) {
+      const searchIn = foeEl(doc, 'input', 'foe-input');
+      searchIn.placeholder = `搜索原版内置${modeLabel}名称、分类或剧情内容…`;
+      searchIn.value = this.opening.nativeSearch || '';
+      searchIn.style.marginTop = '8px';
+      searchIn.addEventListener('input', () => {
+        this.opening.nativeSearch = searchIn.value;
+        renderList();
+      });
+      const listWrap = foeEl(doc, 'div', 'foe-preset-list');
+      const renderList = () => {
+        listWrap.replaceChildren();
+        const q = (this.opening.nativeSearch || '').trim().toLowerCase();
+        const filtered = bgList.filter(x => !q || x.name.toLowerCase().includes(q) || x.category.toLowerCase().includes(q) || x.description.toLowerCase().includes(q));
+        if (!filtered.length) {
+          listWrap.append(foeEl(doc, 'p', 'foe-muted', this.opening.nativeLoading ? '正在读取原版内置预设…' : '暂无匹配的原版预设（离线环境下仍会使用本地内置范例或已存预设）'));
+          return;
+        }
+        filtered.slice(0, 60).forEach(bg => {
+          const row = foeEl(doc, 'label', 'foe-check-row');
+          const cb = foeEl(doc, 'input');
+          cb.type = 'checkbox';
+          cb.checked = stateObj.selectedNativeIds.has(bg.id);
+          cb.addEventListener('change', () => {
+            if (cb.checked) stateObj.selectedNativeIds.add(bg.id);
+            else stateObj.selectedNativeIds.delete(bg.id);
+            this.render();
+          });
+          const textWrap = foeEl(doc, 'span', 'foe-check-text');
+          textWrap.append(
+            foeEl(doc, 'b', '', `[${bg.category}] ${bg.name}`),
+            foeEl(doc, 'span', 'foe-muted', bg.description.slice(0, 96) + (bg.description.length > 96 ? '…' : ''))
+          );
+          row.append(cb, textWrap);
+          listWrap.append(row);
+        });
+      };
+      renderList();
+      box.append(searchIn, listWrap);
+    }
+
+    parent.append(box);
+  }
+
+  renderOpeningTab(body, footer) {
+    const doc = this.doc;
+    const st = this.opening;
+
+    const ideaIn = foeEl(doc, 'textarea', 'foe-textarea');
+    ideaIn.placeholder = '例如：大渊王朝西极关落魄剑修，Lv.3，带一把祖传断剑和几枚疗伤丹，雨夜在边关茶馆歇脚';
+    ideaIn.value = st.idea;
+    ideaIn.addEventListener('input', () => { st.idea = ideaIn.value; });
+    body.append(this.makeField('开局构想', ideaIn, '产物会先按同品质最低档转生点消耗存入自定义类，再回填或供选用'));
+
+    const consIn = foeEl(doc, 'input', 'foe-input');
+    consIn.placeholder = '例如：严格普通或优良品质、不带伙伴、主角偏敏捷剑修';
+    consIn.value = st.constraints;
+    consIn.addEventListener('input', () => { st.constraints = consIn.value; });
+    body.append(this.makeField('额外约束（可选）', consIn));
+
+    const optCard = foeEl(doc, 'div', 'foe-ai-card');
+    const optGrid = foeEl(doc, 'div', 'foe-ai-checks');
+    const mkCheck = (label, val, onChange) => {
+      const lb = foeEl(doc, 'label', 'foe-ai-chk');
+      const cb = foeEl(doc, 'input');
+      cb.type = 'checkbox';
+      cb.checked = !!val;
+      cb.addEventListener('change', () => { onChange(cb.checked); this.render(); });
+      lb.append(cb, foeEl(doc, 'span', '', label));
+      return lb;
+    };
+    optGrid.append(
+      mkCheck('学习原版内置开局预设', st.learnNative, v => { st.learnNative = v; }),
+      mkCheck('学习已保存的开局预设', st.includeSaved, v => { st.includeSaved = v; }),
+      mkCheck('参考原版种族/身份/地名表', st.includeBaseInfo, v => { st.includeBaseInfo = v; }),
+      mkCheck('生成后自动应用到当前界面', st.autoApply, v => { st.autoApply = v; }),
+      mkCheck('点数不足时自动补足转生点', st.autoFitPoints, v => { st.autoFitPoints = v; }),
+    );
+    optCard.append(optGrid);
+    body.append(optCard);
+
+    if (st.learnNative) {
+      this.renderNativePickerBox(body, st, '开局预设');
+    }
+
+    if (st.result) {
+      const res = st.result;
+      const p = res.preset;
+      const ch = p.character || {};
+      const libSave = res.librarySave || {};
+      const card = foeEl(doc, 'div', 'foe-ai-card foe-ai-preview');
+      const head = foeEl(doc, 'div', 'foe-ai-cardhead');
+      head.append(
+        foeEl(doc, 'b', '', `✓ 已生成：${p.name}`),
+        foeEl(doc, 'span', 'foe-ai-badge ok', libSave.savedToStorage
+          ? `已存入自定义类 ${libSave.savedCount} 项`
+          : `已按最低档计费（共 ${libSave.totalProducts || 0} 项）`)
+      );
+      card.append(head);
+
+      const summary = [
+        `主角：${ch.name || '未命名'} · ${ch.gender || '男'} · ${ch.age || 18}岁 · ${ch.race || '人类'} · ${ch.identity || '平民'} · Lv.${ch.level || 1}（${ch.talentLevel || '普通'}）`,
+        `起点：${ch.startLocation || ''}`,
+        `五维基础：${ATTR_KEYS.map(k => k + ((ch.basePoints && ch.basePoints[k]) || 0)).join(' / ')}`,
+      ];
+      if (p.equipments && p.equipments.length) summary.push('装备：' + p.equipments.map(x => `${x.name}(${RARITY_CN[x.rarity] || x.rarity}·${x.cost}点)`).join('、'));
+      if (p.skills && p.skills.length) summary.push('技能：' + p.skills.map(x => `${x.name}(${RARITY_CN[x.rarity] || x.rarity}·${x.cost}点)`).join('、'));
+      if (p.items && p.items.length) summary.push('道具：' + p.items.map(x => `${x.name}×${x.quantity || 1}(${x.cost}点)`).join('、'));
+      if (p.assets && p.assets.length) summary.push('资产：' + p.assets.map(x => `${x.name}(${x.cost}点)`).join('、'));
+      if (p.partners && p.partners.length) summary.push('伙伴：' + p.partners.map(x => `${x.name}(${x.cost}点)`).join('、'));
+      if (p.background && p.background.description) summary.push('开局剧情：' + p.background.description.slice(0, 180) + (p.background.description.length > 180 ? '…' : ''));
+      if (res.learnedSummary && res.learnedSummary.length) summary.push('已学习：' + res.learnedSummary.join('、'));
+
+      const pre = foeEl(doc, 'div', 'foe-message foe-muted', summary.join('\n'));
+      card.append(pre);
+
+      const actRow = foeEl(doc, 'div', 'foe-ai-row');
+      actRow.append(
+        foeBtn(doc, '⚡ 应用到当前界面', () => this.enh.attempt(() => {
+          const r = applyToCustomStart(p, { autoFitPoints: st.autoFitPoints });
+          if (r.ok) {
+            this.notice('已应用 AI 生成开局到当前界面', 'success');
+            this.dlg.close();
+          } else {
+            this.notice(r.reason, 'error');
+          }
+        }), 'foe-primary'),
+        foeBtn(doc, '💾 存为开局预设', () => this.runSavePreset(p, false)),
+        foeBtn(doc, '⚡ 应用并存预设', () => this.runSavePreset(p, true)),
+      );
+      card.append(actRow);
+
+      const fold = foeEl(doc, 'details');
+      fold.style.marginTop = '8px';
+      fold.append(foeEl(doc, 'summary', 'foe-muted', '查看完整 JSON'), foeEl(doc, 'pre', 'foe-ai-json', JSON.stringify(p, null, 2)));
+      card.append(fold);
+      body.append(card);
+    }
+
+    if (this.busy) {
+      footer.append(foeBtn(doc, '取消生成', () => { this.cancelBusy(); this.render(); }));
+    }
+    const genBtn = foeBtn(doc, this.busy ? '⏳ AI 正在生成完整开局…' : '✨ AI 生成完整开局', () => this.runGenerateOpening(), 'foe-primary');
+    genBtn.disabled = this.busy;
+    footer.append(genBtn, foeBtn(doc, '关闭', () => this.dlg.close()));
+  }
+
+  async runSavePreset(preset, andApply) {
+    if (typeof saveStartPreset !== 'function') return;
+    const r = await saveStartPreset(preset);
+    if (!r.ok) { this.notice('保存预设失败：' + r.reason, 'error'); return; }
+    if (andApply) {
+      const ar = applyToCustomStart(preset, { autoFitPoints: this.opening.autoFitPoints });
+      if (!ar.ok) { this.notice(ar.reason, 'error'); return; }
+      this.notice(`已应用并存为开局预设「${r.preset.name}」`, 'success');
+      if (this.dlg) this.dlg.close();
+    } else {
+      this.notice(`已存入开局预设「${r.preset.name}」`, 'success');
+    }
+  }
+
+  async runGenerateOpening() {
+    if (this.providerReady().id === 'none') {
+      this.notice('请先在「接口与世界书」页配置模型或切到酒馆连接预设/主 API', 'warning');
+      this.tab = 'api';
+      if (!this.loreInfo && !this.loreLoading) this.refreshLoreInfo();
+      this.render();
+      return;
+    }
+    const st = this.opening;
+    this.busy = true;
+    this.abortCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    this.render();
+    try {
+      const r = await generateFullOpeningWithAI(st.idea, {
+        constraints: st.constraints,
+        learnNativePresets: st.learnNative,
+        nativePresetIds: Array.from(st.selectedNativeIds),
+        includeSavedPresets: st.includeSaved,
+        includeBaseInfo: st.includeBaseInfo,
+        includeItemExamples: st.includeExamples,
+        saveToLibrary: true,
+        useLowestCost: true,
+        signal: this.abortCtrl ? this.abortCtrl.signal : undefined,
+      });
+      if (!r.ok) {
+        this.notice('生成失败：' + r.reason, 'error');
+      } else {
+        st.result = r;
+        this.enh.refresh();
+        if (st.autoApply) {
+          applyToCustomStart(r.preset, { autoFitPoints: st.autoFitPoints });
+          this.notice(`生成成功！已存入自定义类 ${r.librarySave ? r.librarySave.savedCount : 0} 项并回填界面`, 'success');
+        } else {
+          this.notice(`生成成功！产物已先按最低档存入自定义类 ${r.librarySave ? r.librarySave.savedCount : 0} 项`, 'success');
+        }
+      }
+    } catch (e) {
+      this.notice('生成出错：' + (e && e.message ? e.message : e), 'error');
+    } finally {
+      this.busy = false;
+      this.abortCtrl = null;
+      if (this.dlg) this.render();
+    }
+  }
+
+  renderSingleTab(body, footer) {
+    const doc = this.doc;
+    const st = this.single;
+    const targetMeta = FOE_SINGLE_TARGETS.find(x => x.id === st.target) || FOE_SINGLE_TARGETS[1];
+
+    const pills = foeEl(doc, 'div', 'foe-ai-pills');
+    FOE_SINGLE_TARGETS.forEach(t => {
+      const btn = foeBtn(doc, t.label, () => {
+        if (this.busy) return;
+        st.target = t.id;
+        st.result = null;
+        this.render();
+      }, 'foe-ai-pill' + (st.target === t.id ? ' active' : ''));
+      pills.append(btn);
+    });
+    body.append(this.makeField('单独生成目标', pills));
+
+    if (['equipment', 'item', 'asset', 'skill'].includes(st.target)) {
+      const sel = foeEl(doc, 'select', 'foe-input');
+      const costMap = typeof CUSTOM_START_MIN_COSTS !== 'undefined'
+        ? (st.target === 'asset' ? CUSTOM_START_MIN_COSTS.asset : CUSTOM_START_MIN_COSTS.item)
+        : {};
+      const opts = [['auto', '由 AI 自动决定品质（仍按最低档计费）']].concat(
+        ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic', 'only'].map(r => [r, `${RARITY_CN[r] || r} · 最低档 ${costMap[r] || 5} 点`])
+      );
+      opts.forEach(([v, lb]) => {
+        const o = foeEl(doc, 'option', '', lb);
+        o.value = v;
+        if (st.rarity === v) o.selected = true;
+        sel.append(o);
+      });
+      sel.addEventListener('change', () => { st.rarity = sel.value; });
+      body.append(this.makeField('品质与最低档转生点消耗', sel));
+    } else if (st.target === 'partner') {
+      const sel = foeEl(doc, 'select', 'foe-input');
+      const byTier = typeof CUSTOM_START_MIN_COSTS !== 'undefined' ? CUSTOM_START_MIN_COSTS.partnerByTier : [100, 213, 456, 2678, 4642, 8318, 9999];
+      for (let t = 1; t <= 7; t++) {
+        const o = foeEl(doc, 'option', '', `${TIER_LABEL[t - 1]} · ${byTier[t - 1]} 点`);
+        o.value = String(t);
+        if (Number(st.partnerTier) === t) o.selected = true;
+        sel.append(o);
+      }
+      sel.addEventListener('change', () => { st.partnerTier = Number(sel.value) || 1; });
+      body.append(this.makeField('伙伴生命层级（决定转生点消耗）', sel));
+    }
+
+    const ideaIn = foeEl(doc, 'textarea', 'foe-textarea');
+    ideaIn.placeholder = targetMeta.placeholder;
+    ideaIn.value = st.idea;
+    ideaIn.addEventListener('input', () => { st.idea = ideaIn.value; });
+    body.append(this.makeField(`${targetMeta.label}需求描述`, ideaIn));
+
+    const optCard = foeEl(doc, 'div', 'foe-ai-card');
+    const optGrid = foeEl(doc, 'div', 'foe-ai-checks');
+    const mkCheck = (label, val, onChange) => {
+      const lb = foeEl(doc, 'label', 'foe-ai-chk');
+      const cb = foeEl(doc, 'input');
+      cb.type = 'checkbox';
+      cb.checked = !!val;
+      cb.addEventListener('change', () => { onChange(cb.checked); this.render(); });
+      lb.append(cb, foeEl(doc, 'span', '', label));
+      return lb;
+    };
+    optGrid.append(
+      mkCheck('带入当前界面已有设定上下文', st.useContext, v => { st.useContext = v; }),
+      mkCheck(st.target === 'background' ? '学习原版内置开局预设' : '学习原版内置范例/基础设定表', st.learnExamples, v => { st.learnExamples = v; }),
+    );
+    optCard.append(optGrid);
+    body.append(optCard);
+
+    if (st.target === 'background' && st.learnExamples) {
+      this.renderNativePickerBox(body, st, '开局预设');
+    }
+
+    if (st.result) {
+      const res = st.result;
+      const card = foeEl(doc, 'div', 'foe-ai-card foe-ai-preview');
+      if (st.target === 'character' && res.character) {
+        const ch = res.character;
+        const head = foeEl(doc, 'div', 'foe-ai-cardhead');
+        head.append(
+          foeEl(doc, 'b', '', `✓ 主角设定：${ch.name}`),
+          foeEl(doc, 'span', 'foe-ai-badge ok', `Lv.${ch.level} · ${ch.talentLevel}`)
+        );
+        const lines = [
+          `${ch.gender} · ${ch.age}岁 · 种族：${ch.race} · 身份：${ch.identity}`,
+          `起点：${ch.startLocation}`,
+          `基础五维：${ATTR_KEYS.map(k => k + ch.basePoints[k]).join(' / ')}（总 ${ATTR_KEYS.reduce((s, k) => s + ch.basePoints[k], 0)}）`,
+          `金钱：${ch.money} · 转生点：${ch.reincarnationPoints} · 命定点数：${ch.destinyPoints}`,
+        ];
+        const actRow = foeEl(doc, 'div', 'foe-ai-row');
+        actRow.append(
+          foeBtn(doc, '⚡ 仅应用主角设定（保留已选条目）', () => this.enh.attempt(() => {
+            const ar = applyCharacterOnlyToCustomStart(ch);
+            if (ar.ok) {
+              this.notice('已应用主角基础设定，原已选装备/技能/伙伴已保留', 'success');
+              this.dlg.close();
+            } else {
+              this.notice(ar.reason, 'error');
+            }
+          }), 'foe-primary'),
+          foeBtn(doc, '↺ 重新生成', () => this.runGenerateSingle())
+        );
+        card.append(head, foeEl(doc, 'div', 'foe-message foe-muted', lines.join('\n')), actRow);
+      } else if (res.payload) {
+        const p = res.payload;
+        const head = foeEl(doc, 'div', 'foe-ai-cardhead');
+        const costTag = st.target === 'background' ? '无转生点消耗' : `同品质最低档 ${p.cost} 点`;
+        head.append(
+          foeEl(doc, 'b', '', `✓ ${p.name}`),
+          foeEl(doc, 'span', 'foe-ai-badge ok', (res.savedToLibrary ? `已存入自定义${ZAOWU_LABELS[st.target]} · ` : '') + costTag)
+        );
+        const lines = [];
+        if (p.rarity) lines.push(`品质：${RARITY_CN[p.rarity] || p.rarity}`);
+        if (p.type || p.类型 || p.race) lines.push(`类型/种族：${p.type || p.类型 || p.race}`);
+        if (p.lifeLevel) lines.push(`层级：${p.lifeLevel} (Lv.${p.level})`);
+        if (p.effect) lines.push('效果：' + Object.entries(p.effect).map(([k, v]) => `${k}: ${v}`).join('；'));
+        if (p.description || p.描述 || p.backgroundInfo) lines.push(String(p.description || p.描述 || p.backgroundInfo).slice(0, 260));
+        if (res.learnedSummary && res.learnedSummary.length) lines.push('已学习：' + res.learnedSummary.join('、'));
+
+        const actRow = foeEl(doc, 'div', 'foe-ai-row');
+        actRow.append(
+          foeBtn(doc, '✓ 立即选中加入开局', () => this.enh.attempt(() => {
+            if (this.enh.select(st.target, p, false)) {
+              this.enh.refresh();
+              this.notice(`已选中「${p.name}」加入当前开局`, 'success');
+              this.dlg.close();
+            }
+          }), 'foe-primary'),
+          foeBtn(doc, '✎ 填入表单微调', () => this.enh.attempt(() => {
+            this.enh.fillFormFromPayload(st.target, p);
+            this.dlg.close();
+          })),
+          foeBtn(doc, '📂 查看自定义类', () => this.enh.attempt(() => {
+            this.enh.focusCustomLibrary(st.target);
+            this.dlg.close();
+          })),
+          foeBtn(doc, '↺ 再生成一条', () => this.runGenerateSingle())
+        );
+
+        const fold = foeEl(doc, 'details');
+        fold.style.marginTop = '8px';
+        fold.append(foeEl(doc, 'summary', 'foe-muted', '查看 JSON'), foeEl(doc, 'pre', 'foe-ai-json', JSON.stringify(p, null, 2)));
+        card.append(head, foeEl(doc, 'div', 'foe-message foe-muted', lines.join('\n')), actRow, fold);
+      }
+      body.append(card);
+    }
+
+    if (this.busy) {
+      footer.append(foeBtn(doc, '取消生成', () => { this.cancelBusy(); this.render(); }));
+    }
+    const genBtn = foeBtn(doc, this.busy ? `⏳ 正在生成${targetMeta.label}…` : `✨ AI 生成${targetMeta.label}`, () => this.runGenerateSingle(), 'foe-primary');
+    genBtn.disabled = this.busy;
+    footer.append(genBtn, foeBtn(doc, '关闭', () => this.dlg.close()));
+  }
+
+  async runGenerateSingle() {
+    if (this.providerReady().id === 'none') {
+      this.notice('请先在「接口与世界书」页配置模型或切到酒馆连接预设/主 API', 'warning');
+      this.tab = 'api';
+      if (!this.loreInfo && !this.loreLoading) this.refreshLoreInfo();
+      this.render();
+      return;
+    }
+    const st = this.single;
+    this.busy = true;
+    this.abortCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    this.render();
+    try {
+      const r = await generateSingleItemWithAI(st.target, st.idea, {
+        rarity: st.rarity,
+        partnerTier: st.partnerTier,
+        useCurrentContext: st.useContext,
+        learnNativeExamples: st.learnExamples,
+        learnNativePresets: st.learnExamples,
+        nativePresetIds: Array.from(st.selectedNativeIds),
+        saveToLibrary: true,
+        useLowestCost: true,
+        signal: this.abortCtrl ? this.abortCtrl.signal : undefined,
+      });
+      if (!r.ok) {
+        this.notice('生成失败：' + r.reason, 'error');
+      } else {
+        st.result = r;
+        this.enh.refresh();
+        if (st.target === 'character') {
+          this.notice('已生成主角基础设定，请确认后点击应用', 'success');
+        } else {
+          const msg = r.savedToLibrary
+            ? `已生成「${r.payload.name}」并先存入自定义${ZAOWU_LABELS[st.target]}（${st.target === 'background' ? '无点耗' : r.payload.cost + '点'}）`
+            : `已生成「${r.payload.name}」（未入库：${r.libraryReason || '无宿主'}）`;
+          this.notice(msg, 'success');
+        }
+      }
+    } catch (e) {
+      this.notice('生成出错：' + (e && e.message ? e.message : e), 'error');
+    } finally {
+      this.busy = false;
+      this.abortCtrl = null;
+      if (this.dlg) this.render();
+    }
+  }
+
+  renderApiTab(body, footer) {
+    const doc = this.doc;
+    const cfg = typeof getLLMConfig === 'function' ? getLLMConfig(false) : {};
+
+    const apiCard = foeEl(doc, 'div', 'foe-ai-card');
+    apiCard.append(foeEl(doc, 'b', '', '模型接口配置（与生成器面板实时同步）'));
+
+    const modeSel = foeEl(doc, 'select', 'foe-input');
+    [
+      ['profile', '酒馆连接预设（推荐：直接调用已保存预设）'],
+      ['tavern', '酒馆主 API（generateRaw）'],
+      ['openai', '自定义 OpenAI 兼容接口（baseUrl + key + model）'],
+    ].forEach(([val, lb]) => {
+      const o = foeEl(doc, 'option', '', lb);
+      o.value = val;
+      if ((cfg.mode || 'openai') === val) o.selected = true;
+      modeSel.append(o);
+    });
+
+    const profBox = foeEl(doc, 'div');
+    const openaiBox = foeEl(doc, 'div');
+    const syncBoxes = () => {
+      profBox.hidden = modeSel.value !== 'profile';
+      openaiBox.hidden = modeSel.value !== 'openai';
+    };
+    modeSel.addEventListener('change', syncBoxes);
+    apiCard.append(this.makeField('接口模式', modeSel));
+
+    // 连接预设下拉
+    const profSel = foeEl(doc, 'select', 'foe-input');
+    const profInfo = typeof listConnectionProfiles === 'function' ? listConnectionProfiles() : { profiles: [], selectedProfileId: '' };
+    const optCur = foeEl(doc, 'option', '', '跟随酒馆当前连接预设');
+    optCur.value = '__current__';
+    profSel.append(optCur);
+    (profInfo.profiles || []).forEach(p => {
+      const o = foeEl(doc, 'option', '', `${p.name}${p.model ? ' (' + p.model + ')' : ''}`);
+      o.value = p.id;
+      o.dataset.profileName = p.name;
+      if (cfg.profileId === p.id) o.selected = true;
+      profSel.append(o);
+    });
+    if (!cfg.profileId || cfg.profileId === '__current__') profSel.value = '__current__';
+    profBox.append(this.makeField('选择酒馆连接预设', profSel));
+    apiCard.append(profBox);
+
+    // OpenAI 参数
+    const baseIn = foeEl(doc, 'input', 'foe-input');
+    baseIn.placeholder = 'https://api.openai.com/v1';
+    baseIn.value = cfg.baseUrl || '';
+    const keyIn = foeEl(doc, 'input', 'foe-input');
+    keyIn.type = 'password';
+    keyIn.placeholder = 'sk-...';
+    keyIn.value = cfg.apiKey || '';
+    const modelIn = foeEl(doc, 'input', 'foe-input');
+    modelIn.placeholder = 'gpt-4o-mini / deepseek-chat / gemini-2.5-flash';
+    modelIn.value = cfg.model || '';
+    openaiBox.append(
+      this.makeField('Base URL', baseIn),
+      this.makeField('API Key', keyIn),
+      this.makeField('Model', modelIn)
+    );
+    apiCard.append(openaiBox);
+    syncBoxes();
+
+    const saveApiCfg = () => {
+      const selOpt = profSel.selectedOptions && profSel.selectedOptions[0];
+      if (typeof saveLLMConfig === 'function') {
+        saveLLMConfig({
+          mode: modeSel.value,
+          profileId: profSel.value,
+          profileName: (selOpt && selOpt.dataset.profileName) || '',
+          baseUrl: baseIn.value.trim(),
+          apiKey: keyIn.value.trim(),
+          model: modelIn.value.trim(),
+        });
+      }
+    };
+
+    const apiRow = foeEl(doc, 'div', 'foe-ai-row');
+    apiRow.append(
+      foeBtn(doc, '保存接口配置', () => {
+        saveApiCfg();
+        this.apiTestMsg = '✓ 配置已保存';
+        this.render();
+      }, 'foe-primary'),
+      foeBtn(doc, '测试连接', async () => {
+        saveApiCfg();
+        this.apiTestMsg = '测试中…';
+        this.render();
+        const r = typeof testLLM === 'function' ? await testLLM() : { ok: false, error: '不支持测试', latency: 0 };
+        this.apiTestMsg = r.ok ? `✓ 可用 (${r.latency}ms)：${r.text}` : `✗ ${r.error}`;
+        this.render();
+      })
+    );
+    apiCard.append(apiRow);
+    if (this.apiTestMsg) apiCard.append(foeEl(doc, 'div', 'foe-muted', this.apiTestMsg));
+    body.append(apiCard);
+
+    // 绑定卡世界书快捷区
+    const loreCard = foeEl(doc, 'div', 'foe-ai-card');
+    const lInfo = this.loreInfo;
+    const lState = typeof getLoreState === 'function' ? getLoreState() : { selected: [] };
+    loreCard.append(foeEl(doc, 'b', '', `📚 绑定卡世界书（已选 ${(lState.selected || []).length} 条）`));
+    if (this.loreLoading) {
+      loreCard.append(foeEl(doc, 'p', 'foe-muted', '正在读取绑定角色卡世界书…'));
+    } else if (lInfo && lInfo.books && lInfo.books.length) {
+      const lActs = foeEl(doc, 'div', 'foe-ai-row');
+      lActs.append(
+        foeBtn(doc, '✨ 一键勾选建角推荐 (DLC优先)', async () => {
+          if (typeof autoSelectRecommendedLore === 'function') {
+            const r = await autoSelectRecommendedLore(lInfo.books);
+            this.notice(`已勾选 ${r.count} 条建角推荐设定`, 'success');
+            await this.refreshLoreInfo();
+          }
+        }, 'foe-primary'),
+        foeBtn(doc, '清空世界书选择', async () => {
+          if (typeof setLoreSelection === 'function') setLoreSelection([]);
+          await this.refreshLoreInfo();
+        }),
+        foeBtn(doc, '↻ 刷新世界书', () => this.refreshLoreInfo())
+      );
+      loreCard.append(lActs);
+      loreCard.append(foeEl(doc, 'div', 'foe-muted', `当前绑定卡允许：${lInfo.books.map(b => `${b.name}(${b.selectedCount}/${b.entries.length})`).join(' · ')}`));
+    } else {
+      loreCard.append(
+        foeEl(doc, 'p', 'foe-muted', '未检测到已选世界书条目，点下方按钮读取。'),
+        foeBtn(doc, '读取绑定卡世界书', () => this.refreshLoreInfo())
+      );
+    }
+    body.append(loreCard);
+
+    footer.append(
+      foeBtn(doc, '打开完整生成器工作台', () => {
+        this.dlg.close();
+        if (typeof openPanel === 'function') openPanel('api');
+      }),
+      foeBtn(doc, '关闭', () => this.dlg.close())
+    );
+  }
+}
+
 /* ---------- Vue VNode 工具 ---------- */
 function collectVueComponents(vnode) {
   const out = [];
@@ -5100,15 +6833,44 @@ const FOE_STYLE_TEXT = `
 .foe-mvu-card-head { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
 .foe-mvu-card-title { font-weight:700; color:var(--foe-sb-accent, var(--theme-tab-indicator, var(--theme-text-primary, #f3d778))); font-size:.95rem; overflow-wrap:anywhere; }
 .foe-mvu-card-meta { font-size:.82rem; color:var(--foe-sb-muted, var(--theme-text-muted, var(--theme-text-secondary, var(--text-light,#bbb)))); line-height:1.5; overflow-wrap:anywhere; }
+.foe-ai-dialog { width:min(860px,96vw); background:var(--card-bg, #f4ece0); color:var(--text-color, #3a3a3a); border-color:var(--border-color-strong, #8b7355); }
+.foe-ai-dialog .foe-dialog-header h2 { color:var(--title-color, #5c4033); }
+.foe-ai-dialog .foe-field-row label { color:var(--title-color, #5c4033); }
+.foe-ai-dialog .foe-input, .foe-ai-dialog .foe-textarea { background:var(--input-bg, #fff9f0); color:var(--text-color, #3a3a3a); border-color:var(--border-color, #d4c4b0); }
+.foe-ai-dialog .foe-button { border-color:var(--border-color-strong, #8b7355); background:var(--input-bg, #fff9f0); color:var(--title-color, #5c4033); }
+.foe-ai-dialog .foe-button:hover:not(:disabled), .foe-ai-dialog .foe-primary { background:var(--title-color, #5c4033); color:var(--input-bg, #fff9f0); border-color:var(--title-color, #5c4033); }
+.foe-ai-topbar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
+.foe-ai-tabs, .foe-ai-pills, .foe-ai-row { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+.foe-ai-tab, .foe-ai-pill { min-height:32px; padding:5px 12px; border-radius:999px; font-size:.84rem; }
+.foe-ai-tab.active, .foe-ai-pill.active { background:var(--title-color, #5c4033); color:var(--input-bg, #fff9f0); border-color:var(--title-color, #5c4033); font-weight:700; }
+.foe-ai-card { padding:10px 12px; margin-bottom:12px; border:1px solid var(--border-color, #d4c4b0); border-radius:var(--radius-md, 6px); background:var(--input-bg, rgba(255,255,255,.4)); display:flex; flex-direction:column; gap:8px; }
+.foe-ai-cardhead { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; }
+.foe-ai-badge { display:inline-flex; align-items:center; padding:2px 8px; border-radius:999px; font-size:.76rem; border:1px solid var(--border-color, #d4c4b0); background:var(--primary-bg, #f5efe6); color:var(--text-light, #666); }
+.foe-ai-badge.ok { border-color:var(--success-color, #2e7d32); color:var(--success-color, #2e7d32); font-weight:600; }
+.foe-ai-badge.warn { border-color:var(--error-color, #d32f2f); color:var(--error-color, #d32f2f); font-weight:600; }
+.foe-ai-checks { display:flex; flex-wrap:wrap; gap:10px 16px; }
+.foe-ai-chk { display:inline-flex; align-items:center; gap:6px; font-size:.84rem; cursor:pointer; touch-action:manipulation; }
+.foe-ai-chk input { width:16px; height:16px; accent-color:var(--title-color, #5c4033); }
+.foe-preset-list { max-height:220px; overflow:auto; margin-top:6px; padding-right:4px; }
+.foe-ai-json { max-height:220px; overflow:auto; padding:8px 10px; border:1px solid var(--border-color, #d4c4b0); border-radius:4px; background:var(--primary-bg, #f5efe6); color:var(--text-color, #3a3a3a); font-family:var(--font-mono, monospace); font-size:.76rem; white-space:pre-wrap; overflow-wrap:anywhere; }
+.foe-inline-ai-bar, .foe-form-ai-bar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding:8px 12px; margin-bottom:12px; border:1px dashed var(--border-color-strong, #8b7355); border-radius:var(--radius-md, 6px); background:var(--input-bg, rgba(255,249,240,.85)); }
+.foe-inline-ai-label { font-size:.84rem; font-weight:600; color:var(--title-color, #5c4033); }
+.foe-inline-ai-acts { display:flex; flex-wrap:wrap; gap:6px; }
+.foe-lib-toolbar { grid-column:1 / -1; flex:0 0 100%; width:100%; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding:8px 10px; border:1px dashed var(--border-color-strong, #8b7355); border-radius:var(--radius-md, 6px); background:var(--input-bg, rgba(255,249,240,.8)); box-sizing:border-box; }
+.foe-bg-ai-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px; flex-wrap:wrap; }
+.foe-bg-ai-head label { margin-bottom:0; }
 @media (max-width:768px) {
   .header-controls .control-buttons { flex-wrap:wrap; gap:6px; }
-  .foe-template-button, .foe-forge-button { min-height:38px; padding:6px 10px; font-size:.85rem; }
+  .foe-template-button, .foe-forge-button, .foe-ai-button { min-height:38px; padding:6px 10px; font-size:.85rem; }
   .foe-overlay { padding:8px; }
   .foe-dialog { max-height:95vh; width:96vw; }
   .foe-dialog-body, .foe-dialog-header, .foe-dialog-footer { padding:12px 14px; }
   .foe-dialog-footer button, .foe-native-dialog .modal-footer button { min-height:40px; flex:1 1 auto; }
   .foe-check-row { padding:10px 12px; min-height:44px; }
   .foe-check-row input { width:20px; height:20px; }
+  .foe-ai-chk { min-height:36px; }
+  .foe-ai-chk input { width:18px; height:18px; }
+  .foe-ai-tab, .foe-ai-pill { min-height:36px; }
   .foe-trash { flex:0 0 36px; width:36px; height:36px; min-height:36px; padding:7px; }
   .foe-entry .selectable-card { min-width:0; width:100%; box-sizing:border-box; }
   .foe-entry .card-header { flex-wrap:wrap; align-items:center; }
@@ -5159,6 +6921,7 @@ class FatedOpeningEnhancer {
       const pm = this.nativeTypes.get('PresetModal');
       return pm && pm.__scopeId;
     });
+    this.aiStudio = new FoeAiStudioModal(this);
 
     this.style = foeEl(doc, 'style');
     this.style.dataset.fatedOpeningEnhancement = 'true';
@@ -5216,6 +6979,7 @@ class FatedOpeningEnhancer {
     this.alive = false;
     this.observer.disconnect();
     this.disposers.forEach(fn => { try { fn(); } catch (e) { /* ignore */ } });
+    if (this.aiStudio) this.aiStudio.destroy();
     this.manager.destroy();
     this.dialogs.destroy();
     this.clearOverwrite();
@@ -5225,6 +6989,74 @@ class FatedOpeningEnhancer {
     this.owned.forEach(n => n.remove());
     this.style.remove();
     this.doc.querySelectorAll('.foe-cost-source').forEach(el => el.classList.remove('foe-cost-source'));
+  }
+
+  openAiStudio(tab, target) {
+    if (this.aiStudio) this.aiStudio.open(tab, target);
+  }
+
+  fillFormFromPayload(kind, payload) {
+    if (!payload) return;
+    if (kind === 'background') {
+      const name = String(payload.name || 'AI 开局剧情');
+      const desc = String(payload.description || '');
+      this.backgroundName = name;
+      if (typeof this.custom.updateCustomBackgroundDescription === 'function') {
+        this.custom.updateCustomBackgroundDescription(desc);
+      }
+      const bgNameInp = this.doc.querySelector('.foe-background-name input');
+      if (bgNameInp) bgNameInp.value = name;
+      const bgSection = this.doc.querySelector('.background-section');
+      if (bgSection) bgSection.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      this.notice('已将剧情填入【自定义开局】编辑框', 'success');
+      return;
+    }
+
+    const isPartner = kind === 'partner';
+    const cloned = cloneJson(payload);
+    const form = isPartner ? payloadToPartnerForm(cloned) : payloadToItemForm(cloned, kind);
+    this.custom.resetEditorDrafts(isPartner ? 'partner.' : 'item.');
+
+    const fill = () => {
+      if (!this.alive) return;
+      if (isPartner) {
+        this.custom.setCustomPartnerForm(cloneJson(form));
+        this.custom.updateEditingCustomPartnerName('');
+        this.sourcePartner = { kind: 'partner', payload: cloned, form: cloneJson(form) };
+      } else {
+        this.custom.setCustomItemForm(cloneJson(form));
+        this.custom.updateEditingCustomItemName('');
+        this.sourceItem = { kind, payload: cloned, form: cloneJson(form) };
+      }
+      const formBox = this.doc.querySelector(isPartner ? '.custom-destined-form' : '.custom-item-form');
+      if (formBox && !formBox.classList.contains('expanded')) {
+        const hdr = formBox.querySelector('.form-header');
+        if (hdr) hdr.click();
+      }
+      if (formBox) formBox.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      this.notice(`已将「${cloned.name}」填入自定义表单（保留最低档 ${cloned.cost} 点）`, 'success');
+    };
+
+    if (isPartner && this.custom.customPartnerForm.itemLevel !== form.itemLevel) {
+      this.custom.updateCustomPartnerForm('itemLevel', form.itemLevel);
+      this.vue.nextTick().then(fill);
+    } else {
+      fill();
+    }
+  }
+
+  focusCustomLibrary(kind) {
+    for (const m of this.mounts.values()) {
+      if (m.kind === kind) {
+        this.setActive(m, true);
+        if (m.content && typeof m.content.scrollIntoView === 'function') {
+          m.content.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        }
+        return true;
+      }
+    }
+    this.notice(`已存入「自定义${ZAOWU_LABELS[kind] || kind}」，切换到对应分类标签即可选择`, 'info');
+    return false;
   }
 
   scan() {
@@ -5272,14 +7104,35 @@ class FatedOpeningEnhancer {
       }
     }
 
+    const basicInfoEl = this.doc.querySelector('.basic-info');
+    if (basicInfoEl && !basicInfoEl.querySelector('.foe-inline-ai-bar')) {
+      const bar = this.ownedNode(foeEl(this.doc, 'div', 'foe-inline-ai-bar'));
+      const lbl = foeEl(this.doc, 'span', 'foe-inline-ai-label', '✨ API 自助建角（学习原版预设 · 产物先存自定义类）');
+      const acts = foeEl(this.doc, 'div', 'foe-inline-ai-acts');
+      acts.append(
+        foeBtn(this.doc, '✨ AI 生成主角设定', () => this.openAiStudio('single', 'character')),
+        foeBtn(this.doc, '✨ AI 一键完整开局', () => this.openAiStudio('opening'), 'foe-primary')
+      );
+      bar.append(lbl, acts);
+      basicInfoEl.prepend(bar);
+    }
+
     const headerBtns = this.doc.querySelector('.header-controls .control-buttons');
     if (headerBtns) {
       const sample = headerBtns.querySelector('.preset-button');
+      if (!headerBtns.querySelector('.foe-ai-button')) {
+        const aiBtn = foeBtn(this.doc, '', () => this.openAiStudio('opening'), 'foe-ai-button');
+        aiBtn.append(foeIcon(this.doc, 'fa-wand-magic-sparkles'), foeEl(this.doc, 'span', 'button-text', 'AI 自助生成'));
+        aiBtn.title = '打开 AI 自助生成工作台（完整开局 / 单项生成 / 接口与世界书）';
+        if (sample) sample.after(this.ownedNode(foeCopyVueLook(aiBtn, sample)));
+        else headerBtns.append(this.ownedNode(aiBtn));
+      }
       if (!headerBtns.querySelector('.foe-template-button')) {
         const tplBtn = foeBtn(this.doc, '', () => this.manager.open(), 'foe-template-button');
         tplBtn.append(foeIcon(this.doc, 'fa-layer-group'), foeEl(this.doc, 'span', 'button-text', '开局模板插件'));
         tplBtn.title = '开局模板插件';
-        if (sample) sample.after(this.ownedNode(foeCopyVueLook(tplBtn, sample)));
+        const anchor = headerBtns.querySelector('.foe-ai-button') || sample;
+        if (anchor) anchor.after(this.ownedNode(foeCopyVueLook(tplBtn, sample)));
         else headerBtns.append(this.ownedNode(tplBtn));
       }
       if (!headerBtns.querySelector('.foe-forge-button')) {
@@ -5375,10 +7228,25 @@ class FatedOpeningEnhancer {
         if (!mount.active) return [];
         const entries = (this.storage.get().library[mount.kind] || [])
           .filter(e => mount.filter === 'all' || e.payload.rarity === mount.filter);
+        const kindLabel = mount.kind === 'background' ? '开局剧情' : (ZAOWU_LABELS[mount.kind] || mount.kind);
+        const toolbar = this.vue.h('div', { class: 'foe-lib-toolbar' }, [
+          this.vue.h('span', { class: 'foe-inline-ai-label' }, `自定义${kindLabel}（${entries.length} 条 · 新生成产物默认同品质最低档）`),
+          this.vue.h('button', {
+            type: 'button',
+            class: 'foe-button foe-primary',
+            onClick: ev => {
+              ev.stopPropagation();
+              this.openAiStudio('single', mount.kind);
+            },
+          }, `✨ AI 生成新${kindLabel}`),
+        ]);
         if (!entries.length) {
-          return this.vue.h('div', { class: 'foe-empty foe-muted' }, '该自定义类暂无内容');
+          return [
+            toolbar,
+            this.vue.h('div', { class: 'foe-empty foe-muted', style: 'grid-column:1/-1;width:100%' }, '该自定义类暂无内容，可直接点上方「✨ AI 生成」'),
+          ];
         }
-        return entries.map(entry => {
+        return [toolbar].concat(entries.map(entry => {
           const p = entry.payload;
           const wrapProps = { key: entry.id, class: 'foe-entry', 'data-entry-id': entry.id };
           let comp = this.nativeTypes.get('ItemList');
@@ -5399,7 +7267,7 @@ class FatedOpeningEnhancer {
             };
           }
           return this.vue.h('div', wrapProps, [this.vue.h(comp, props)]);
-        });
+        }));
       },
     });
     for (const k of Reflect.ownKeys(this.app._context.provides)) {
@@ -5808,6 +7676,21 @@ class FatedOpeningEnhancer {
     }
 
     if (this.boundForms.has(formEl)) return;
+    const formBody = formEl.querySelector('.form-body');
+    if (formBody && !formBody.querySelector('.foe-form-ai-bar')) {
+      const aiBar = this.ownedNode(foeEl(this.doc, 'div', 'foe-form-ai-bar'));
+      aiBar.append(
+        foeEl(this.doc, 'span', 'foe-inline-ai-label', isPartner
+          ? '✨ AI 生成伙伴（按层级最低档计费·先存自定义类）'
+          : '✨ AI 单独生成并填表（同品质最低档·先存自定义类）'),
+        foeBtn(this.doc, isPartner ? '✨ AI 生成伙伴' : '✨ AI 生成本类条目', () => {
+          const curForm = isPartner ? this.custom.customPartnerForm : this.custom.customItemForm;
+          const targetKind = isPartner ? 'partner' : ((curForm && curForm.categoryType) || 'equipment');
+          this.openAiStudio('single', targetKind);
+        }, 'foe-primary')
+      );
+      formBody.prepend(aiBar);
+    }
     const submitBtn = formEl.querySelector('.form-actions .btn-submit');
     if (!submitBtn) return;
     const saveOnlyBtn = this.ownedNode(foeBtn(this.doc, '添加到自定义类', () => this.attempt(() => {
@@ -5981,15 +7864,20 @@ class FatedOpeningEnhancer {
       const inputArea = cardEl.querySelector('.custom-input-area');
       if (inputArea && !inputArea.querySelector('.foe-background-name')) {
         const box = this.ownedNode(foeEl(this.doc, 'div', 'foe-background-name'));
+        const headRow = foeEl(this.doc, 'div', 'foe-bg-ai-head');
         const inputId = 'foe-background-name-' + uid('bg');
         const lbl = foeEl(this.doc, 'label', '', '剧情名称');
         lbl.htmlFor = inputId;
+        const aiBgBtn = foeBtn(this.doc, '✨ AI 生成剧情（学习原版预设）', () => {
+          this.openAiStudio('single', 'background');
+        }, 'foe-primary');
+        headRow.append(lbl, aiBgBtn);
         const inp = foeEl(this.doc, 'input', 'foe-input');
         inp.id = inputId;
         inp.placeholder = '请输入剧情名称';
         inp.value = this.backgroundName;
         inp.addEventListener('input', () => { this.backgroundName = inp.value; });
-        box.append(lbl, inp);
+        box.append(headRow, inp);
         inputArea.prepend(box);
       }
       const selToggle = cardEl.querySelector('.select-toggle:not(.foe-save-background)');
@@ -6547,6 +8435,608 @@ const zaowuRuntimeHelpers = {
   applyStatusBarTheme,
 };
 
+/* ---------- 27_native_presets.js ---------- */
+/* =============================================================
+ * 27_native_presets.js · 读取原版自定义开局内置数据与开局预设供 AI 学习
+ * 1. 无 eval 安全解析 JSON5（支持注释、单引号、未加引号键、尾逗号）
+ * 2. 解析当前 custom_start 资源版本基址并拉取内置 7 份 JSON
+ * 3. 整理原版内置开局预设列表 + 角色卡已存开局预设
+ * 4. 拼装精简的「原版开局预设 / 条目范例 / 基础设定表」学习提示词块
+ * ============================================================= */
+
+const NATIVE_DATA_FILES = {
+  baseInfo: 'baseInfo.json',
+  backgrounds: 'backgrounds.json',
+  equipments: 'equipments.json',
+  items: 'items.json',
+  assets: 'assets.json',
+  skills: 'skills.json',
+  partners: 'partners.json',
+};
+
+const nativeDataCache = new Map();
+
+/** 纯字符状态机将 JSON5 转为标准 JSON（禁止使用 eval / Function） */
+function parseJson5Loose(input) {
+  const src = String(input == null ? '' : input).trim();
+  if (!src) throw new Error('空 JSON5 内容');
+  try { return JSON.parse(src); } catch (e) { /* continue with JSON5 normalization */ }
+
+  const out = [];
+  const len = src.length;
+  let i = 0;
+
+  const skipWsAndComments = pos => {
+    let p = pos;
+    while (p < len) {
+      const ch = src[p];
+      if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\u00a0' || ch === '\ufeff') {
+        p++;
+        continue;
+      }
+      if (ch === '/' && src[p + 1] === '/') {
+        p += 2;
+        while (p < len && src[p] !== '\n' && src[p] !== '\r') p++;
+        continue;
+      }
+      if (ch === '/' && src[p + 1] === '*') {
+        p += 2;
+        while (p < len && !(src[p] === '*' && src[p + 1] === '/')) p++;
+        p += 2;
+        continue;
+      }
+      break;
+    }
+    return p;
+  };
+
+  const popTrailingComma = () => {
+    for (let j = out.length - 1; j >= 0; j--) {
+      if (/^\s*$/.test(out[j])) continue;
+      if (out[j] === ',') out.splice(j, 1);
+      break;
+    }
+  };
+
+  while (i < len) {
+    const ch = src[i];
+    if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\u00a0' || ch === '\ufeff') {
+      out.push(ch === '\u00a0' || ch === '\ufeff' ? ' ' : ch);
+      i++;
+      continue;
+    }
+    if (ch === '/' && src[i + 1] === '/') {
+      i += 2;
+      while (i < len && src[i] !== '\n' && src[i] !== '\r') i++;
+      continue;
+    }
+    if (ch === '/' && src[i + 1] === '*') {
+      i += 2;
+      while (i < len && !(src[i] === '*' && src[i + 1] === '/')) i++;
+      i += 2;
+      continue;
+    }
+    if (ch === '"' || ch === '\'') {
+      const quote = ch;
+      i++;
+      let strVal = '';
+      while (i < len) {
+        const c = src[i];
+        if (c === quote) { i++; break; }
+        if (c === '\\') {
+          i++;
+          if (i >= len) break;
+          const escCh = src[i++];
+          if (escCh === '\r') {
+            if (src[i] === '\n') i++;
+            continue;
+          }
+          if (escCh === '\n') continue;
+          if (escCh === 'n') strVal += '\n';
+          else if (escCh === 'r') strVal += '\r';
+          else if (escCh === 't') strVal += '\t';
+          else if (escCh === 'b') strVal += '\b';
+          else if (escCh === 'f') strVal += '\f';
+          else if (escCh === 'v') strVal += '\v';
+          else if (escCh === '0') strVal += '\0';
+          else if (escCh === 'x' && i + 2 <= len) {
+            const hex = src.slice(i, i + 2);
+            const code = parseInt(hex, 16);
+            strVal += Number.isFinite(code) ? String.fromCharCode(code) : ('x' + hex);
+            i += 2;
+          } else if (escCh === 'u' && i + 4 <= len) {
+            const hex = src.slice(i, i + 4);
+            const code = parseInt(hex, 16);
+            strVal += Number.isFinite(code) ? String.fromCharCode(code) : ('u' + hex);
+            i += 4;
+          } else {
+            strVal += escCh;
+          }
+        } else {
+          strVal += c;
+          i++;
+        }
+      }
+      out.push(JSON.stringify(strVal));
+      continue;
+    }
+    if (ch === '{' || ch === '[') {
+      out.push(ch);
+      i++;
+      continue;
+    }
+    if (ch === '}' || ch === ']') {
+      popTrailingComma();
+      out.push(ch);
+      i++;
+      continue;
+    }
+    if (ch === ',' || ch === ':') {
+      out.push(ch);
+      i++;
+      continue;
+    }
+
+    // 裸词（数字 / 布尔 / null / 未加引号的对象键）
+    let start = i;
+    while (i < len && !/[\s{}\[\],:"'\/]/.test(src[i])) i++;
+    const tok = src.slice(start, i);
+    const nextPos = skipWsAndComments(i);
+    if (src[nextPos] === ':') {
+      out.push(JSON.stringify(tok));
+    } else if (tok === 'true' || tok === 'false' || tok === 'null') {
+      out.push(tok);
+    } else if (tok === 'Infinity' || tok === '+Infinity' || tok === '-Infinity' || tok === 'NaN') {
+      out.push('null');
+    } else if (/^[+-]?0x[0-9a-f]+$/i.test(tok)) {
+      const n = parseInt(tok, 16);
+      out.push(Number.isFinite(n) ? String(n) : 'null');
+    } else if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(tok)) {
+      let numStr = tok.replace(/^\+/, '');
+      if (numStr.startsWith('.')) numStr = '0' + numStr;
+      if (numStr.startsWith('-.')) numStr = '-0' + numStr.slice(1);
+      if (numStr.endsWith('.')) numStr += '0';
+      out.push(numStr);
+    } else {
+      out.push(JSON.stringify(tok));
+    }
+  }
+
+  return JSON.parse(out.join(''));
+}
+
+function normalizeAssetBaseUrl(url) {
+  return String(url || '').trim().replace(/\/+$/, '');
+}
+
+function resolveCustomStartAssetBase() {
+  const fallback = typeof CUSTOM_START_DEFAULT_ASSET_BASE !== 'undefined'
+    ? CUSTOM_START_DEFAULT_ASSET_BASE
+    : 'https://cdn.poem-of-destiny.com/assets/1.2.5/frontend';
+
+  try {
+    if (typeof getActiveCustomStartEnhancer === 'function') {
+      const enh = getActiveCustomStartEnhancer();
+      if (enh && enh.win && typeof enh.win.__destinyAssetBase === 'string' && enh.win.__destinyAssetBase.trim()) {
+        return normalizeAssetBaseUrl(enh.win.__destinyAssetBase);
+      }
+      if (enh && enh.win && enh.win.sessionStorage) {
+        const raw = enh.win.sessionStorage.getItem('destiny:loaded:命定之诗');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.root) return normalizeAssetBaseUrl(parsed.root + '/frontend');
+        }
+      }
+    }
+  } catch (e) { /* ignore */ }
+
+  try {
+    const hostDoc = typeof getHostDocument === 'function' ? getHostDocument() : (typeof document !== 'undefined' ? document : null);
+    if (hostDoc) {
+      const frames = hostDoc.querySelectorAll('iframe[id^="TH-message--"]');
+      for (const frame of frames) {
+        const w = frame.contentWindow;
+        if (!w) continue;
+        if (typeof w.__destinyAssetBase === 'string' && w.__destinyAssetBase.trim()) {
+          return normalizeAssetBaseUrl(w.__destinyAssetBase);
+        }
+        try {
+          const raw = w.sessionStorage && w.sessionStorage.getItem('destiny:loaded:命定之诗');
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && parsed.root) return normalizeAssetBaseUrl(parsed.root + '/frontend');
+          }
+        } catch (e2) { /* ignore */ }
+      }
+    }
+  } catch (e) { /* ignore */ }
+
+  try {
+    const vars = typeof getCharVariables === 'function' ? getCharVariables() : {};
+    const verMap = vars && vars['资源版本'];
+    const ver = verMap && typeof verMap['命定之诗'] === 'string' ? verMap['命定之诗'].trim().replace(/^v/i, '') : '';
+    if (/^\d+\.\d+\.\d+$/.test(ver)) {
+      let hostRoot = 'https://cdn.poem-of-destiny.com';
+      try {
+        const ls = typeof localStorage !== 'undefined' ? localStorage.getItem('destiny:resource-root') : '';
+        if (ls && /^https?:\/\//i.test(ls)) hostRoot = normalizeAssetBaseUrl(ls);
+      } catch (e3) { /* ignore */ }
+      return `${hostRoot}/assets/${ver}/frontend`;
+    }
+  } catch (e) { /* ignore */ }
+
+  return fallback;
+}
+
+function collectNativeDataFromActiveIframe() {
+  const out = { baseInfo: null, backgrounds: null, equipments: null, items: null, assets: null, skills: null, partners: null };
+  try {
+    const enh = typeof getActiveCustomStartEnhancer === 'function' ? getActiveCustomStartEnhancer() : null;
+    if (!enh || !enh.doc) return out;
+    const appEl = enh.doc.querySelector('#app');
+    const comps = (typeof collectVueComponents === 'function' && appEl && appEl._vnode)
+      ? collectVueComponents(appEl._vnode)
+      : [];
+    comps.forEach(c => {
+      const name = typeof vueCompName === 'function' ? vueCompName(c) : '';
+      const props = c && c.props ? c.props : {};
+      if (name === 'BackgroundList' && Array.isArray(props.items) && props.items.length) {
+        out.backgrounds = out.backgrounds || {};
+        out.backgrounds['当前页内置开局'] = cloneJson(props.items.filter(x => x && x.name !== '【自定义开局】'));
+      } else if (name === 'PartnerList' && Array.isArray(props.items) && props.items.length) {
+        out.partners = out.partners || {};
+        out.partners['当前页内置伙伴'] = cloneJson(props.items);
+      } else if (name === 'ItemList' && Array.isArray(props.items) && props.items.length) {
+        const sample = props.items[0];
+        if (sample && '内部资产' in sample) {
+          out.assets = out.assets || {};
+          out.assets['当前页内置资产'] = cloneJson(props.items);
+        } else if (sample && 'consume' in sample) {
+          out.skills = out.skills || {};
+          out.skills['当前页内置技能'] = cloneJson(props.items);
+        } else if (sample && 'quantity' in sample) {
+          out.items = out.items || {};
+          out.items['当前页内置道具'] = cloneJson(props.items);
+        } else if (sample) {
+          out.equipments = out.equipments || {};
+          out.equipments['当前页内置装备'] = cloneJson(props.items);
+        }
+      }
+    });
+  } catch (e) { /* ignore */ }
+  return out;
+}
+
+async function fetchNativeJsonFile(url, fetcher, timeoutMs) {
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs || 7000) : null;
+  try {
+    const res = await fetcher(url, ctrl ? { signal: ctrl.signal } : undefined);
+    if (!res || !res.ok) throw new Error(`HTTP ${res ? res.status : 'error'}`);
+    const text = await res.text();
+    return parseJson5Loose(text);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function loadNativeCustomStartData(opts) {
+  opts = opts || {};
+  const assetBase = normalizeAssetBaseUrl(opts.assetBase || resolveCustomStartAssetBase());
+  const keys = Array.isArray(opts.keys) && opts.keys.length
+    ? opts.keys.filter(k => Object.prototype.hasOwnProperty.call(NATIVE_DATA_FILES, k))
+    : Object.keys(NATIVE_DATA_FILES);
+
+  if (!opts.force && !opts.fetcher && nativeDataCache.has(assetBase)) {
+    const cached = nativeDataCache.get(assetBase);
+    if (keys.every(k => cached.data[k] !== undefined)) return cached;
+  }
+
+  const fetcher = typeof opts.fetcher === 'function'
+    ? opts.fetcher
+    : (typeof fetch === 'function' ? fetch.bind(globalThis) : null);
+
+  const data = (nativeDataCache.has(assetBase) && !opts.force)
+    ? Object.assign({}, nativeDataCache.get(assetBase).data)
+    : {};
+  const errors = {};
+  let networkCount = 0;
+
+  if (fetcher && !opts.skipNetwork) {
+    await Promise.all(keys.map(async key => {
+      const file = NATIVE_DATA_FILES[key];
+      const url = `${assetBase}/assets/data/${file}`;
+      try {
+        data[key] = await fetchNativeJsonFile(url, fetcher, opts.timeoutMs || 7000);
+        networkCount++;
+      } catch (e) {
+        errors[key] = e && e.message ? e.message : String(e);
+      }
+    }));
+  }
+
+  // 若网络拉取缺项，尝试从当前挂载的自定义开局 iframe 采集已加载数据兜底
+  const iframeFallback = collectNativeDataFromActiveIframe();
+  let fallbackCount = 0;
+  keys.forEach(key => {
+    if (data[key] == null && iframeFallback[key] != null) {
+      data[key] = iframeFallback[key];
+      fallbackCount++;
+    }
+  });
+
+  const result = {
+    ok: keys.some(k => data[k] != null),
+    assetBase,
+    source: networkCount > 0 ? 'network' : (fallbackCount > 0 ? 'iframe' : 'none'),
+    data,
+    errors,
+    loadedAt: Date.now(),
+  };
+
+  if (!opts.fetcher && result.ok) {
+    nativeDataCache.set(assetBase, result);
+  }
+  return result;
+}
+
+function flattenCategorizedRecords(rawMap) {
+  if (Array.isArray(rawMap)) {
+    return rawMap.map(item => ({ category: '默认', item })).filter(x => isPlainObject(x.item));
+  }
+  if (!isPlainObject(rawMap)) return [];
+  const out = [];
+  Object.entries(rawMap).forEach(([cat, val]) => {
+    if (Array.isArray(val)) {
+      val.forEach(item => {
+        if (isPlainObject(item)) out.push({ category: String(cat || '默认'), item });
+      });
+    } else if (isPlainObject(val)) {
+      Object.values(val).forEach(sub => {
+        if (Array.isArray(sub)) {
+          sub.forEach(item => {
+            if (isPlainObject(item)) out.push({ category: String(cat || '默认'), item });
+          });
+        } else if (isPlainObject(sub)) {
+          out.push({ category: String(cat || '默认'), item: sub });
+        }
+      });
+    }
+  });
+  return out;
+}
+
+async function listNativeOpeningPresets(opts) {
+  opts = opts || {};
+  const loaded = opts.nativeData
+    ? { ok: true, assetBase: resolveCustomStartAssetBase(), source: 'injected', data: opts.nativeData, errors: {} }
+    : await loadNativeCustomStartData(Object.assign({ keys: ['backgrounds', 'baseInfo', 'equipments', 'items', 'assets', 'skills', 'partners'] }, opts));
+
+  const builtInBackgrounds = [];
+  const seen = new Set();
+  flattenCategorizedRecords(loaded.data && loaded.data.backgrounds).forEach(({ category, item }) => {
+    const name = String(item.name || '').trim();
+    const desc = String(item.description || '').trim();
+    if (!name || name === '【自定义开局】' || !desc) return;
+    const id = `${category}::${name}`;
+    if (seen.has(id)) return;
+    seen.add(id);
+    builtInBackgrounds.push({
+      id,
+      category,
+      name,
+      description: desc,
+      requiredRace: String(item.requiredRace || ''),
+      requiredIdentity: String(item.requiredIdentity || ''),
+      requiredLocation: String(item.requiredLocation || ''),
+    });
+  });
+
+  const savedRes = (opts.includeSaved !== false && typeof listStartPresets === 'function')
+    ? listStartPresets()
+    : { ok: false, presets: [] };
+  const savedPresets = Array.isArray(savedRes.presets) ? savedRes.presets : [];
+
+  return {
+    ok: builtInBackgrounds.length > 0 || savedPresets.length > 0 || loaded.ok,
+    assetBase: loaded.assetBase,
+    source: loaded.source,
+    errors: loaded.errors || {},
+    builtInBackgrounds,
+    savedPresets,
+    data: loaded.data || {},
+    counts: {
+      builtInBackgrounds: builtInBackgrounds.length,
+      savedPresets: savedPresets.length,
+    },
+  };
+}
+
+function sampleBuiltInBackgrounds(list, selectedIds, limit) {
+  const maxN = Math.max(1, Number(limit) || 3);
+  if (Array.isArray(selectedIds) && selectedIds.length) {
+    const want = new Set(selectedIds.map(String));
+    const hits = list.filter(x => want.has(x.id) || want.has(x.name));
+    if (hits.length) return hits;
+  }
+  const byCat = new Map();
+  list.forEach(x => {
+    if (!byCat.has(x.category)) byCat.set(x.category, []);
+    byCat.get(x.category).push(x);
+  });
+  const picked = [];
+  const cats = Array.from(byCat.keys());
+  let round = 0;
+  while (picked.length < maxN && cats.length) {
+    let pushedAny = false;
+    for (const c of cats) {
+      const arr = byCat.get(c);
+      if (arr[round]) {
+        picked.push(arr[round]);
+        pushedAny = true;
+        if (picked.length >= maxN) break;
+      }
+    }
+    if (!pushedAny) break;
+    round++;
+  }
+  return picked;
+}
+
+function formatBaseInfoSummary(baseInfo) {
+  if (!isPlainObject(baseInfo)) return '';
+  const races = Object.entries(baseInfo.raceCosts || {}).map(([k, v]) => `${k}(${v})`).slice(0, 32);
+  const ids = Object.entries(baseInfo.identityCosts || {}).map(([k, v]) => `${k}(${v})`).slice(0, 36);
+  const locs = Array.isArray(baseInfo.startLocations) ? baseInfo.startLocations.slice(0, 18) : [];
+  const lines = [];
+  if (races.length) lines.push('合法种族及转生点消耗参考：' + races.join('、'));
+  if (ids.length) lines.push('合法身份及转生点消耗参考：' + ids.join('、'));
+  if (locs.length) lines.push('五层地理坐标示例：' + locs.join('；'));
+  return lines.join('\n');
+}
+
+function compactNativeExample(kind, item) {
+  if (!isPlainObject(item)) return '';
+  if (kind === 'partner') {
+    return JSON.stringify({
+      name: item.name,
+      cost: item.cost,
+      race: item.race,
+      lifeLevel: item.lifeLevel,
+      level: item.level,
+      attributes: item.attributes,
+      identity: item.identity,
+      career: item.career,
+      personality: item.personality,
+      backgroundInfo: String(item.backgroundInfo || '').slice(0, 160),
+      comment: String(item.comment || '').slice(0, 80),
+    });
+  }
+  if (kind === 'asset') {
+    const subKeys = isPlainObject(item.内部资产) ? Object.keys(item.内部资产).slice(0, 2) : [];
+    const subSample = {};
+    subKeys.forEach(k => { subSample[k] = item.内部资产[k]; });
+    return JSON.stringify({
+      name: item.name,
+      cost: item.cost,
+      rarity: item.rarity,
+      类型: item.类型,
+      标签: item.标签,
+      总空间: item.总空间,
+      位置: item.位置,
+      结算: item.结算,
+      描述: String(item.描述 || '').slice(0, 140),
+      内部资产: subSample,
+    });
+  }
+  const copy = Object.assign({}, item);
+  if (copy.description) copy.description = String(copy.description).slice(0, 140);
+  return JSON.stringify(copy);
+}
+
+async function buildNativePresetLearningBlock(opts) {
+  opts = opts || {};
+  const mode = opts.mode || 'opening';
+  const kind = opts.kind || (mode === 'opening' ? 'opening' : 'equipment');
+  const maxChars = Number.isFinite(Number(opts.maxChars))
+    ? Number(opts.maxChars)
+    : (mode === 'opening' ? 6000 : 3200);
+
+  const info = await listNativeOpeningPresets(opts);
+  const sections = [];
+  const labels = [];
+
+  if (mode === 'opening' || kind === 'background') {
+    const pickedBgs = sampleBuiltInBackgrounds(info.builtInBackgrounds, opts.nativePresetIds, opts.sampleCount || 3);
+    if (pickedBgs.length) {
+      labels.push(`原版开局预设 ${pickedBgs.length} 条`);
+      const bgLines = pickedBgs.map((bg, idx) => {
+        const reqs = [
+          bg.requiredRace ? '种族:' + bg.requiredRace : '',
+          bg.requiredIdentity ? '身份:' + bg.requiredIdentity : '',
+          bg.requiredLocation ? '地点:' + bg.requiredLocation : '',
+        ].filter(Boolean).join(' / ');
+        return `${idx + 1}. [${bg.category}] ${bg.name}${reqs ? `（限定：${reqs}）` : ''}\n   ${bg.description.slice(0, 520)}`;
+      });
+      sections.push('【原版自定义开局内置开局预设范例（请学习其第二人称叙事节奏、细节密度与世界观贴合度）】\n' + bgLines.join('\n'));
+    }
+
+    if (opts.includeSavedPresets !== false && info.savedPresets.length) {
+      const pickedSaved = info.savedPresets.slice(0, 2);
+      labels.push(`已存预设 ${pickedSaved.length} 条`);
+      const svLines = pickedSaved.map((p, idx) => {
+        const ch = p.character || {};
+        const bgText = p.background && p.background.description ? String(p.background.description).slice(0, 220) : '';
+        return `${idx + 1}. 预设「${p.name}」：${ch.race || '人类'} / ${ch.identity || '平民'} / Lv.${ch.level || 1} / 天赋:${ch.talentLevel || '普通'} / 地点:${ch.startLocation || ''}${bgText ? '\n   剧情摘要：' + bgText : ''}`;
+      });
+      sections.push('【当前角色卡已保存开局预设参考】\n' + svLines.join('\n'));
+    }
+  }
+
+  if ((mode === 'opening' || kind === 'character') && opts.includeBaseInfo !== false && info.data && info.data.baseInfo) {
+    const biText = formatBaseInfoSummary(info.data.baseInfo);
+    if (biText) {
+      labels.push('原版基础设定表');
+      sections.push('【原版自定义开局基础设定表（尽量从中选取或严格对齐格式）】\n' + biText);
+    }
+  }
+
+  if (opts.includeItemExamples !== false && info.data) {
+    const kindToDataKey = {
+      equipment: 'equipments',
+      item: 'items',
+      asset: 'assets',
+      skill: 'skills',
+      partner: 'partners',
+    };
+
+    if (mode === 'opening') {
+      const sampleLines = [];
+      ['equipment', 'item', 'skill', 'asset', 'partner'].forEach(k => {
+        const records = flattenCategorizedRecords(info.data[kindToDataKey[k]]);
+        if (!records.length) return;
+        const first = records[0].item;
+        sampleLines.push(`- ${k} 范例: ${compactNativeExample(k, first)}`);
+      });
+      if (sampleLines.length) {
+        labels.push('原版条目范例');
+        sections.push('【原版造物条目格式与数值范例】\n' + sampleLines.join('\n'));
+      }
+    } else if (kindToDataKey[kind]) {
+      const records = flattenCategorizedRecords(info.data[kindToDataKey[kind]]);
+      if (records.length) {
+        let filtered = records;
+        if (kind === 'partner' && Number.isFinite(Number(opts.targetTier)) && Number(opts.targetTier) >= 1) {
+          const wantTier = Math.round(Number(opts.targetTier));
+          const tierHits = records.filter(r => resolvePartnerTierFromPayload(r.item) === wantTier);
+          if (tierHits.length) filtered = tierHits;
+        } else if (opts.targetRarity && opts.targetRarity !== 'auto') {
+          const rarHits = records.filter(r => normalizeMvuRarity(r.item.rarity) === opts.targetRarity);
+          if (rarHits.length) filtered = rarHits;
+        }
+        const pickedEx = filtered.slice(0, 2);
+        labels.push(`原版${ZAOWU_LABELS[kind] || kind}范例 ${pickedEx.length} 条`);
+        sections.push(
+          `【原版内置「${ZAOWU_LABELS[kind] || kind}」范例（请学习其词条写法、标签风格与平衡度；注意 cost 一律采用同品质最低档）】\n`
+          + pickedEx.map((r, i) => `${i + 1}. [${r.category}] ${compactNativeExample(kind, r.item)}`).join('\n')
+        );
+      }
+    }
+  }
+
+  let text = sections.join('\n\n');
+  if (maxChars > 0 && text.length > maxChars) {
+    text = text.slice(0, maxChars - 12) + '\n…（已按字数上限截断）';
+  }
+  return {
+    text,
+    learnedCount: labels.length,
+    labels,
+    counts: info.counts,
+    source: info.source,
+  };
+}
+
 /* ---------- 28_custom_start.js ---------- */
 /* =============================================================
  * 28_custom_start.js · 接入命定「自定义开局」
@@ -6841,7 +9331,9 @@ function zaowuPartnerToRelation(p) {
     装备: zaowuEntryToStatMap(p.equip || [], 'equipment'),
     技能: zaowuEntryToStatMap(p.skills || [], 'skill'),
     资产: {},
-    登神长阶: isPlainObject(p.stairway) ? cloneJson(p.stairway) : { 是否开启: false, 要素: {}, 权能: {}, 法则: {}, 神位: '', 神国: { 名称: '', 描述: '' } },
+    登神长阶: typeof normalizeAscension === 'function'
+      ? normalizeAscension(p.stairway || p.登神长阶, lv)
+      : (isPlainObject(p.stairway) ? cloneJson(p.stairway) : { 是否开启: false, 要素: {}, 权能: {}, 法则: {}, 神位: '', 神国: { 名称: '', 描述: '' } }),
     性格: p.personality || '',
     喜爱: p.like || '',
     外貌: p.app || '',
@@ -6954,6 +9446,9 @@ function startPresetToBundle(rawPreset, opts) {
       equipment,
       backpack,
       assets,
+      登神长阶: typeof normalizeAscension === 'function'
+        ? normalizeAscension(c.登神长阶 || c.stairway || preset.stairway || preset.登神长阶, level)
+        : { 是否开启: level >= 13, 要素: {}, 权能: {}, 法则: {}, 神位: '', 神国: { 名称: '', 描述: '' } },
       note: '',
     },
     relations,
@@ -7046,6 +9541,8 @@ function bundleToStartPreset(bundle, opts) {
     money: Number(h.money) || 0,
     reincarnationPoints: h.reincarnationPoints != null ? Number(h.reincarnationPoints) : (prevChar.reincarnationPoints != null ? prevChar.reincarnationPoints : 1000),
     destinyPoints: h.destinyPoints != null ? Number(h.destinyPoints) : (prevChar.destinyPoints || 0),
+    登神长阶: typeof normalizeAscension === 'function' ? normalizeAscension(h.登神长阶, level) : (h.登神长阶 || undefined),
+    stairway: typeof ascensionToCustomStartStairway === 'function' ? ascensionToCustomStartStairway(h.登神长阶, level) : prevChar.stairway,
   });
 
   const equipments = Object.entries(h.equipment || {}).map(([n, e]) => Object.assign(equipToZaowu(n, e, seed), { isCustom: true }));
@@ -7110,13 +9607,118 @@ function captureFromCustomStart(name) {
   return { ok: true, preset, bundle: startPresetToBundle(preset) };
 }
 
-function applyToCustomStart(presetOrBundle) {
+function mapCharFieldsForCustomStartUI(charSrc) {
+  const c = cloneJson(charSrc || {});
+  if (typeof CUSTOM_START_GENDERS !== 'undefined' && c.gender && !CUSTOM_START_GENDERS.includes(c.gender)) {
+    c.customGender = c.customGender || c.gender;
+    c.gender = '自定义';
+  }
+  if (typeof CUSTOM_START_RACE_COSTS !== 'undefined' && c.race && !Object.prototype.hasOwnProperty.call(CUSTOM_START_RACE_COSTS, c.race)) {
+    c.customRace = c.customRace || c.race;
+    c.race = '自定义';
+  }
+  if (typeof CUSTOM_START_IDENTITY_COSTS !== 'undefined' && c.identity && !Object.prototype.hasOwnProperty.call(CUSTOM_START_IDENTITY_COSTS, c.identity)) {
+    c.customIdentity = c.customIdentity || c.identity;
+    c.identity = '自定义';
+  }
+  return c;
+}
+
+function estimatePresetTotalCostForUI(preset) {
+  const c = preset.character || {};
+  const raceCost = (typeof CUSTOM_START_RACE_COSTS !== 'undefined' && CUSTOM_START_RACE_COSTS[c.race]) || 0;
+  const idCost = (typeof CUSTOM_START_IDENTITY_COSTS !== 'undefined' && CUSTOM_START_IDENTITY_COSTS[c.identity]) || 0;
+  const talSpec = (typeof CUSTOM_START_TALENT_LIST !== 'undefined' && CUSTOM_START_TALENT_LIST.find(t => t.name === c.talentLevel)) || null;
+  const talCost = talSpec ? talSpec.cost : 0;
+  const listSum = arr => (Array.isArray(arr) ? arr : []).reduce((s, x) => s + (Number(x && x.cost) || 0), 0);
+  const itemsCost = listSum(preset.equipments) + listSum(preset.items) + listSum(preset.assets) + listSum(preset.skills) + listSum(preset.partners);
+  const moneyCost = Math.ceil((Number(c.money) || 0) / 100);
+  const dpCost = Math.ceil((Number(c.destinyPoints) || 0) / 2);
+  return raceCost + idCost + talCost + itemsCost + moneyCost + dpCost;
+}
+
+function writeCharStateSafely(targetChar, rawChar) {
+  const nextChar = mapCharFieldsForCustomStartUI(rawChar);
+  const nextBP = cloneJson(nextChar.basePoints || {});
+  const nextAP = cloneJson(nextChar.attributePoints || {});
+  delete nextChar.basePoints;
+  delete nextChar.attributePoints;
+  // 先写入 level 与 talentLevel，确保 Pinia flush:'sync' 的重置 watcher 先运行完毕
+  Object.assign(targetChar, nextChar);
+  targetChar.basePoints = nextBP;
+  targetChar.attributePoints = nextAP;
+}
+
+function applyCharacterOnlyToCustomStart(charInput, opts) {
+  opts = opts || {};
+  const enh = !opts.store && (typeof getActiveCustomStartEnhancer === 'function' ? getActiveCustomStartEnhancer() : null);
+  const store = opts.store || (enh && enh.character);
+  if (!store || !store.character) {
+    return { ok: false, reason: '当前没有打开「自定义开局」界面（请先切到自定义开局消息）' };
+  }
+  const normalized = normalizeStartPreset({ character: charInput && charInput.character ? charInput.character : charInput });
+  writeCharStateSafely(store.character, normalized.character);
+  if (enh && typeof enh.refresh === 'function') enh.refresh();
+  return { ok: true, character: cloneJson(store.character) };
+}
+
+function buildCustomStartContextSummary(opts) {
+  opts = opts || {};
+  const enh = !opts.store && (typeof getActiveCustomStartEnhancer === 'function' ? getActiveCustomStartEnhancer() : null);
+  const store = opts.store || (enh && enh.character);
+  if (!store || !store.character) return '';
+
+  const c = store.character;
+  const race = resolvePresetField(c.race, c.customRace, '人类');
+  const identity = resolvePresetField(c.identity, c.customIdentity, '平民');
+  const gender = resolvePresetField(c.gender, c.customGender, '男');
+  const loc = resolvePresetField(c.startLocation, c.customStartLocation, '');
+  const tier = typeof tierOf === 'function' ? tierOf(Number(c.level) || 1) : { t: 1, name: '普通' };
+  const lines = [
+    `主角：${c.name || '未命名'}｜${gender}｜${c.age || 18}岁｜种族：${race}｜身份：${identity}`,
+    `等级：Lv.${c.level || 1}（第${cnNum(tier.t)}层级·${tier.name}）｜天赋：${c.talentLevel || '普通'}｜起点：${loc || '未定'}`,
+  ];
+  const bp = c.basePoints || {};
+  const ap = c.attributePoints || {};
+  const finalAttrs = ATTR_KEYS.map(k => `${k}:${(Number(bp[k]) || 0) + (tier.t - 1) + (Number(ap[k]) || 0)}`).join(' ');
+  lines.push(`当前五维：${finalAttrs}`);
+
+  const listNames = (arr, label) => {
+    if (!Array.isArray(arr) || !arr.length) return;
+    lines.push(`已选${label}：${arr.map(x => x && x.name).filter(Boolean).slice(0, 8).join('、')}`);
+  };
+  listNames(store.selectedEquipments, '装备');
+  listNames(store.selectedItems, '道具');
+  listNames(store.selectedAssets, '资产');
+  listNames(store.selectedSkills, '技能');
+  listNames(store.selectedPartners, '伙伴');
+
+  const customBg = enh && enh.custom && enh.custom.customBackgroundDescription ? String(enh.custom.customBackgroundDescription).trim() : '';
+  const bg = store.selectedBackground;
+  if (bg && bg.name) {
+    const desc = (bg.name === '【自定义开局】' && customBg) ? customBg : String(bg.description || '').trim();
+    lines.push(`当前开局剧情「${bg.name}」：${desc.slice(0, 180)}`);
+  } else if (customBg) {
+    lines.push(`当前自定义剧情草稿：${customBg.slice(0, 180)}`);
+  }
+  return lines.join('\n');
+}
+
+function applyToCustomStart(presetOrBundle, opts) {
+  opts = opts || {};
   const enh = typeof getActiveCustomStartEnhancer === 'function' ? getActiveCustomStartEnhancer() : null;
   if (!enh || !enh.character) return { ok: false, reason: '当前没有打开「自定义开局」界面（请先切到自定义开局消息）' };
   const preset = presetOrBundle && presetOrBundle.hero
     ? bundleToStartPreset(presetOrBundle)
     : normalizeStartPreset(presetOrBundle);
   const store = enh.character;
+
+  if (opts.autoFitPoints) {
+    const needed = estimatePresetTotalCostForUI(preset);
+    if (needed > (Number(preset.character.reincarnationPoints) || 0)) {
+      preset.character.reincarnationPoints = needed;
+    }
+  }
 
   // 1. 清空已有选中项，再按预设写入
   const syncList = (propName, suffix, arr) => {
@@ -7133,15 +9735,7 @@ function applyToCustomStart(presetOrBundle) {
   };
 
   if (store.character && typeof store.character === 'object') {
-    const nextChar = cloneJson(preset.character);
-    const nextBP = cloneJson(nextChar.basePoints || {});
-    const nextAP = cloneJson(nextChar.attributePoints || {});
-    delete nextChar.basePoints;
-    delete nextChar.attributePoints;
-    // 先写入 level 与 talentLevel，确保 Pinia flush:'sync' 的重置 watcher 先运行完毕
-    Object.assign(store.character, nextChar);
-    store.character.basePoints = nextBP;
-    store.character.attributePoints = nextAP;
+    writeCharStateSafely(store.character, preset.character);
   }
   syncList('selectedEquipments', 'Equipment', preset.equipments);
   syncList('selectedItems', 'Item', preset.items);
@@ -7150,6 +9744,15 @@ function applyToCustomStart(presetOrBundle) {
   syncList('selectedPartners', 'Partner', preset.partners);
   if (typeof store.setBackground === 'function') {
     store.setBackground(preset.background ? cloneJson(preset.background) : null);
+  }
+  if (enh.custom && preset.background) {
+    const bgDesc = String(preset.background.description || '');
+    if (preset.background.name === '【自定义开局】' && typeof enh.custom.updateCustomBackgroundDescription === 'function') {
+      enh.custom.updateCustomBackgroundDescription(bgDesc);
+    }
+    if (preset.background.name && preset.background.name !== '【自定义开局】') {
+      enh.backgroundName = preset.background.name;
+    }
   }
   enh.refresh();
   return { ok: true, preset };
@@ -7402,14 +10005,18 @@ function buildPanelHtml() {
           <button class="do-btn ghost" data-act="edit-reset">↺ 重置空白开局</button>
         </div>
         <details class="do-fold">
-          <summary>✨ AI 一键生成完整开局（按已选世界书）</summary>
+          <summary>✨ AI 一键生成完整开局（学习原版预设 · 产物先存自定义类）</summary>
           <div class="do-card do-ai-card" style="margin-top:10px">
             <div class="do-cardtitle">AI 一键生成自定义开局 <span class="do-tag" data-ai-provider>跟接口同步</span></div>
-            <p class="do-hint">会带上你在「接口」页（仅限绑定卡世界书）勾选的世界书条目与每轮方案，生成全套设定与开局剧情后直接载入造物工作台。</p>
+            <p class="do-hint">会带上你在「接口」页勾选的世界书条目与原版内置开局预设范例，生成产物自动按同品质最低档先存入自定义类，再载入工作台。</p>
             <label class="do-field"><span>开局构想</span>
               <textarea class="do-input" data-ai-idea rows="2" spellcheck="false" placeholder="例如：大渊王朝西极关落魄剑修，Lv.3，带一把祖传断剑"></textarea></label>
             <label class="do-field"><span>额外约束（可选）</span>
               <input class="do-input" data-ai-constraints spellcheck="false" placeholder="例如：严格普通品质、开局在雨夜茶馆"></label>
+            <label class="do-check">
+              <input type="checkbox" data-ai-learn-native checked>
+              <span>读取原版自定义开局内置预设与基础设定表供 AI 学习</span>
+            </label>
             <div class="do-actions">
               <button class="do-btn primary" data-act="ai-gen-opening">✨ AI 生成完整开局</button>
               <button class="do-btn ghost" data-act="goto-lore">📚 选世界书</button>
@@ -7425,8 +10032,8 @@ function buildPanelHtml() {
 
       <div class="do-subpane" data-subpane="zaowu" hidden>
         <div class="do-card">
-          <div class="do-cardtitle">AI 造物生成（先预览，自行决定是否存入造物库） <span class="do-tag" data-ai-provider>跟接口同步</span></div>
-          <p class="do-hint">生成装备、技能、道具（物品）、资产、伙伴或剧情后，先在此查看并可微调 JSON，再决定「存入造物库」「存入并拼入开局」或「丢弃」。</p>
+          <div class="do-cardtitle">AI 造物生成（同品质最低档 · 先存自定义类） <span class="do-tag" data-ai-provider>跟接口同步</span></div>
+          <p class="do-hint">单独生成装备、技能、道具（物品）、资产、伙伴或开局剧情后，自动按同品质最低档先存入自定义类，并可在下方预览微调或拼入开局。</p>
           <div class="do-grid two" style="margin-top:8px">
             <label class="do-field"><span>目标类别</span>
               <select class="do-select" data-forge-kind>
@@ -7437,9 +10044,20 @@ function buildPanelHtml() {
                 <option value="partner">伙伴</option>
                 <option value="background">开局剧情</option>
               </select></label>
-            <label class="do-field"><span>需求描述</span>
-              <input class="do-input" data-forge-idea spellcheck="false" placeholder="例如：普通品质附魔短剑，带火伤"></label>
+            <label class="do-field"><span>指定品质（可选）</span>
+              <select class="do-select" data-forge-rarity>
+                <option value="auto">由 AI 自动决定</option>
+                <option value="common">普通（最低档）</option>
+                <option value="uncommon">优良（最低档）</option>
+                <option value="rare">稀有（最低档）</option>
+                <option value="epic">史诗（最低档）</option>
+                <option value="legendary">传说（最低档）</option>
+                <option value="mythic">神话（最低档）</option>
+                <option value="only">唯一（666点）</option>
+              </select></label>
           </div>
+          <label class="do-field" style="margin-top:8px"><span>需求描述</span>
+            <input class="do-input" data-forge-idea spellcheck="false" placeholder="例如：普通品质附魔短剑，带火伤"></label>
           <div class="do-actions">
             <button class="do-btn primary" data-act="ai-forge-item">✨ AI 生成造物</button>
             <button class="do-btn ghost" data-act="goto-lore">📚 选世界书</button>
@@ -7601,9 +10219,20 @@ function buildPanelHtml() {
         <div class="do-cardtitle">模型接口 <span class="do-tag" data-provider>未配置（本地模板）</span></div>
         <label class="do-field"><span>调用通道</span>
           <select class="do-select" data-llm="mode">
-            <option value="openai">OpenAI 兼容接口（独立直连）</option>
+            <option value="profile">酒馆连接预设（已保存的连接预设直连）</option>
             <option value="tavern">酒馆主 API（generateRaw，免填 Key）</option>
+            <option value="openai">OpenAI 兼容接口（独立直连）</option>
           </select></label>
+        <div data-llm-profile-box hidden>
+          <label class="do-field"><span>选择酒馆已保存的连接预设</span>
+            <select class="do-select" data-llm="profileId"></select></label>
+          <label class="do-switch"><input type="checkbox" data-llm="profileIncludePreset"> 发送时附带该连接绑定的对话预设（生成 JSON 建议保持关闭）</label>
+          <div class="do-actions" style="margin-top:6px">
+            <button class="do-btn ghost" data-act="refresh-profiles">↻ 刷新酒馆连接预设</button>
+            <span class="do-tag" data-profile-count>检测中…</span>
+          </div>
+          <p class="do-hint">直接复用酒馆「API 连接」里已保存的连接预设（URL / Key / 模型），无需手动重填密钥。</p>
+        </div>
         <div data-llm-openai-box>
           <label class="do-field"><span>Base URL</span>
             <input class="do-input" data-llm="baseUrl" placeholder="https://api.deepseek.com/v1" spellcheck="false"></label>
@@ -7648,6 +10277,7 @@ function buildPanelHtml() {
           <button class="do-btn" data-act="copy-entry">📋 世界书条目</button>
           <button class="do-btn" data-act="download">⬇ 下载 JSON</button>
           <button class="do-btn ghost" data-act="apply">⚡ 写入变量</button>
+          <button class="do-btn ghost" data-act="repair-mvu-asc">🛠 修复当前聊天登神长阶</button>
         </div>
       </div>
     </section>
@@ -7710,6 +10340,7 @@ function switchTab(name) {
     if (UI.state.editSub === 'zaowu') renderZaowuSubTab();
   }
   if (name === 'api') {
+    renderConnectionProfilesSelect();
     renderLoreTab();
     renderPromptsPanel();
   }
@@ -7804,12 +10435,21 @@ function renderSheet(b) {
     </div>
     ${as.length ? `<div class="do-sec"><h4>资产</h4><ul>${as.map(([name, a]) => itemRow(name, `${a.类型 || '资产'}｜${a.位置 || ''}`)).join('')}</ul></div>` : ''}
     ${rels.length ? `<div class="do-sec"><h4>伙伴/关系</h4><ul>${rels.map(([name, p]) => itemRow(name, `${p.种族 || ''}｜Lv.${p.等级 || 1}｜好感 ${p.好感度 ?? 0}`)).join('')}</ul></div>` : ''}
+    ${(h.登神长阶 && h.登神长阶.是否开启) ? `<div class="do-sec"><h4>登神长阶</h4><ul>
+      ${h.登神长阶.神位 ? itemRow('神位', h.登神长阶.神位) : ''}
+      ${(h.登神长阶.神国 && (h.登神长阶.神国.名称 || h.登神长阶.神国.描述)) ? itemRow('神国 · ' + (h.登神长阶.神国.名称 || '未命名'), h.登神长阶.神国.描述 || '') : ''}
+      ${Object.entries(h.登神长阶.法则 || {}).map(([n, eff]) => itemRow('法则 · ' + n, effectText(eff))).join('')}
+      ${Object.entries(h.登神长阶.权能 || {}).map(([n, eff]) => itemRow('权能 · ' + n, effectText(eff))).join('')}
+      ${Object.entries(h.登神长阶.要素 || {}).map(([n, eff]) => itemRow('要素 · ' + n, effectText(eff))).join('')}
+      ${(!h.登神长阶.神位 && !(h.登神长阶.神国 && h.登神长阶.神国.名称) && !Object.keys(h.登神长阶.法则 || {}).length && !Object.keys(h.登神长阶.权能 || {}).length && !Object.keys(h.登神长阶.要素 || {}).length) ? '<li><span class="do-item-name">已开启</span><span class="do-item-meta">Lv.13+ 自动激活</span></li>' : ''}
+    </ul></div>` : ''}
     ${(b.background && b.background.description) ? `<div class="do-sec"><h4>开局剧情</h4><p>${esc(b.background.description)}</p></div>` : ''}
     ${mission ? `<div class="do-sec"><h4>任务</h4><p class="do-mission"><b>${esc(mission[0])}</b><span>${esc(mission[1].详情)}</span><em>${esc(mission[1].奖励)}</em></p></div>` : ''}
     <div class="do-actions">
       <button class="do-btn primary" data-act="cs-save-current">💾 存自定义开局</button>
       <button class="do-btn" data-act="cs-apply-current">⚡ 回填界面</button>
       <button class="do-btn" data-act="apply">⚡ 注入 MVU</button>
+      <button class="do-btn ghost" data-act="repair-mvu-asc">🛠 修复聊天的登神长阶</button>
       <button class="do-btn" data-act="copy-yaml">📋 YAML</button>
       <button class="do-btn" data-act="copy-entry">📋 世界书</button>
       <button class="do-btn" data-act="download">⬇ JSON</button>
@@ -8048,12 +10688,92 @@ function renderEdit(b) {
       <div class="do-cardtitle">开局剧情背景（可选）</div>
       <textarea class="do-input" rows="3" data-path="background.description" spellcheck="false" placeholder="留空或从上方造物库「剧情」调取，也可直接写第二人称开局文本">${esc((b.background && b.background.description) || '')}</textarea>
     </div>
+
+    ${renderAscensionCard(h.登神长阶, h.level)}
   `;
 
   const json = UI.root.querySelector('[data-edit-json]');
   if (json) json.value = JSON.stringify(cleanBundle(b), null, 2);
   updateEditStats();
   renderAssembleSection();
+}
+
+function formatAscensionEffectsText(effMap) {
+  return Object.entries(effMap || {}).map(([k, v]) => `${k}: ${v}`).join('\n');
+}
+
+function parseAscensionEffectsText(text) {
+  const out = {};
+  String(text || '').split(/\r?\n/).forEach(line => {
+    const s = line.trim();
+    if (!s) return;
+    const i = s.search(/[:：]/);
+    if (i < 0) out['效果'] = out['效果'] ? `${out['效果']}；${s}` : s;
+    else {
+      const k = s.slice(0, i).trim() || '效果';
+      const v = s.slice(i + 1).trim();
+      if (v) out[k] = v;
+    }
+  });
+  return Object.keys(out).length ? out : { 描述: '无' };
+}
+
+function ascRowHtml(slot, abName, effMap) {
+  return `<div class="do-asc-row" data-asc-slot="${esc(slot)}">
+    <input class="do-input" data-asc-name value="${esc(abName || '')}" placeholder="名称" spellcheck="false">
+    <textarea class="do-input" data-asc-effects rows="2" placeholder="词条名: 效果说明（每行一条，自动存为纯字符串）" spellcheck="false">${esc(formatAscensionEffectsText(effMap))}</textarea>
+    <button class="do-mini danger" data-act="asc-del" title="移除">✕</button>
+  </div>`;
+}
+
+function ascSlotHtml(slot, label, dict) {
+  const entries = Object.entries(dict || {});
+  return `<div class="do-asc-slot">
+    <div class="do-asc-slot-head">
+      <span>${esc(label)}（${entries.length}）</span>
+      <button type="button" class="do-mini" data-act="asc-add" data-asc-slot="${esc(slot)}">＋ 加${esc(label)}</button>
+    </div>
+    <div data-asc-list="${esc(slot)}">
+      ${entries.length ? entries.map(([n, m]) => ascRowHtml(slot, n, m)).join('') : '<p class="do-none">暂无</p>'}
+    </div>
+  </div>`;
+}
+
+function renderAscensionCard(rawAsc, level) {
+  const asc = typeof normalizeAscension === 'function'
+    ? normalizeAscension(rawAsc, level)
+    : { 是否开启: Number(level) >= 13, 要素: {}, 权能: {}, 法则: {}, 神位: '', 神国: { 名称: '', 描述: '' } };
+  const lvNum = Number(level) || 1;
+  const openAttr = (lvNum >= 13 || asc.是否开启) ? ' open' : '';
+  const summaryParts = [];
+  if (asc.是否开启) summaryParts.push('已开启');
+  if (Object.keys(asc.要素).length) summaryParts.push(`要素${Object.keys(asc.要素).length}`);
+  if (Object.keys(asc.权能).length) summaryParts.push(`权能${Object.keys(asc.权能).length}`);
+  if (Object.keys(asc.法则).length) summaryParts.push(`法则${Object.keys(asc.法则).length}`);
+  if (asc.神位) summaryParts.push(`神位:${asc.神位}`);
+  if (asc.神国 && asc.神国.名称) summaryParts.push(`神国:${asc.神国.名称}`);
+  const badgeText = summaryParts.length ? summaryParts.join(' · ') : '未开启（Lv.13+ 自动启用）';
+
+  return `
+    <details class="do-fold do-card do-asc-card" data-asc-card${openAttr}>
+      <summary>✨ 登神长阶（Lv.13+ / Lv.25 严格 MVU Zod 格式） <span class="do-tag ${asc.是否开启 ? 'ok' : ''}">${esc(badgeText)}</span></summary>
+      <p class="do-hint" style="margin-top:8px">注入 MVU 时自动规范为严格格式（叶子值纯字符串、<code>神国</code> 为 <code>{ 名称, 描述 }</code> 对象、剔除品质/类型/标签等非法字段），防止原版 25 级注入格式校验失败或丢失。</p>
+      <label class="do-switch" style="margin-top:8px">
+        <input type="checkbox" data-asc="是否开启"${asc.是否开启 ? ' checked' : ''}> 是否开启（Lv.13 及以上强制为开启）
+      </label>
+      <div class="do-grid two" style="margin-top:6px">
+        <label class="do-field"><span>神位（第7层级/25级）</span>
+          <input class="do-input" data-asc="神位" value="${esc(asc.神位 || '')}" placeholder="如：东方共主 / 无名旅神" spellcheck="false"></label>
+        <label class="do-field"><span>神国名称</span>
+          <input class="do-input" data-asc="神国.名称" value="${esc((asc.神国 && asc.神国.名称) || '')}" placeholder="如：静谧星海" spellcheck="false"></label>
+      </div>
+      <label class="do-field"><span>神国描述</span>
+        <textarea class="do-input" rows="2" data-asc="神国.描述" placeholder="神国边界、法则规则与环境说明" spellcheck="false">${esc((asc.神国 && asc.神国.描述) || '')}</textarea></label>
+      ${ascSlotHtml('要素', '要素', asc.要素)}
+      ${ascSlotHtml('权能', '权能', asc.权能)}
+      ${ascSlotHtml('法则', '法则', asc.法则)}
+    </details>
+  `;
 }
 
 function updateEditStats() {
@@ -8184,6 +10904,35 @@ function syncEditFieldsToBundle(b) {
     if (!s.消耗) s.消耗 = '';
     if (!s.类型) s.类型 = '被动';
   });
+
+  const ascCard = UI.root.querySelector('[data-asc-card]');
+  if (ascCard && typeof normalizeAscension === 'function') {
+    const readSlot = slot => {
+      const out = {};
+      ascCard.querySelectorAll(`.do-asc-row[data-asc-slot="${slot}"]`).forEach(row => {
+        const nm = (row.querySelector('[data-asc-name]')?.value || '').trim();
+        if (!nm) return;
+        const effText = row.querySelector('[data-asc-effects]')?.value || '';
+        out[nm] = parseAscensionEffectsText(effText);
+      });
+      return out;
+    };
+    const isOpenEl = ascCard.querySelector('[data-asc="是否开启"]');
+    const godHeadEl = ascCard.querySelector('[data-asc="神位"]');
+    const kgNameEl = ascCard.querySelector('[data-asc="神国.名称"]');
+    const kgDescEl = ascCard.querySelector('[data-asc="神国.描述"]');
+    b.hero.登神长阶 = normalizeAscension({
+      是否开启: isOpenEl ? !!isOpenEl.checked : false,
+      要素: readSlot('要素'),
+      权能: readSlot('权能'),
+      法则: readSlot('法则'),
+      神位: godHeadEl ? godHeadEl.value : '',
+      神国: {
+        名称: kgNameEl ? kgNameEl.value : '',
+        描述: kgDescEl ? kgDescEl.value : '',
+      },
+    }, b.hero.level);
+  }
 }
 
 function applyEdit() {
@@ -8609,7 +11358,7 @@ function renderForgePending() {
   if (!host) return;
   const f = UI.state.aiForged;
   if (!f || !f.payload) {
-    host.innerHTML = '<p class="do-none" style="margin-top:8px">点击「✨ AI 生成造物」后，会先在此预览生成结果，由你决定存入造物库、拼入开局或丢弃。</p>';
+    host.innerHTML = '<p class="do-none" style="margin-top:8px">点击「✨ AI 生成造物」后，会自动按同品质最低档先存入自定义类，并在此预览或拼入开局。</p>';
     return;
   }
   const p = f.payload;
@@ -8876,15 +11625,24 @@ async function onAction(act, el) {
       break;
     }
     case 'ai-gen-opening': {
-      if (getProviderInfo().id === 'none') { toast('请先在「接口」页选好酒馆主 API 或填写 OpenAI 接口'); switchTab('api'); break; }
+      if (getProviderInfo().id === 'none') { toast('请先在「接口」页选好连接预设、酒馆主 API 或填写 OpenAI 接口'); switchTab('api'); break; }
       const idea = (UI.root.querySelector('[data-ai-idea]') && UI.root.querySelector('[data-ai-idea]').value) || '';
       const constraints = (UI.root.querySelector('[data-ai-constraints]') && UI.root.querySelector('[data-ai-constraints]').value) || '';
+      const learnNativeEl = UI.root.querySelector('[data-ai-learn-native]');
+      const learnNativePresets = learnNativeEl ? !!learnNativeEl.checked : true;
       toast('AI 正在生成完整开局（按已选世界书规则）…', 8000);
-      const r = await generateFullOpeningWithAI(idea, { constraints });
+      const r = await generateFullOpeningWithAI(idea, {
+        constraints,
+        learnNativePresets,
+        saveToLibrary: true,
+        useLowestCost: true,
+      });
       if (!r.ok) { toast('生成失败：' + r.reason, 4500); break; }
       renderAll(r.bundle);
+      renderZaowuSubTab();
       switchTab('sheet');
-      toast('AI 开局生成完成，可直接存进「自定义开局」或注入', 3500);
+      const savedCnt = r.librarySave && r.librarySave.savedToStorage ? r.librarySave.savedCount : 0;
+      toast(savedCnt ? `AI 开局完成，已按最低档存入自定义类 ${savedCnt} 项` : 'AI 开局生成完成，可直接存进「自定义开局」或注入', 3800);
       break;
     }
     case 'copy-yaml': if (b) copy(toYaml(b), 'stat_data YAML 已复制'); break;
@@ -9181,20 +11939,32 @@ async function onAction(act, el) {
       break;
     }
     case 'ai-forge-item': {
-      if (getProviderInfo().id === 'none') { toast('请先在「接口」页配置模型或切到酒馆主 API'); switchTab('api'); break; }
+      if (getProviderInfo().id === 'none') { toast('请先在「接口」页配置模型或切到酒馆连接预设/主 API'); switchTab('api'); break; }
       const kind = UI.root.querySelector('[data-forge-kind]').value;
+      const rarityEl = UI.root.querySelector('[data-forge-rarity]');
+      const rarity = rarityEl ? rarityEl.value : 'auto';
       const idea = UI.root.querySelector('[data-forge-idea]').value;
       toast('AI 正在按世界书规则造物…', 6000);
-      const r = await forgeZaowuItemWithAI(kind, idea);
+      const r = await forgeZaowuItemWithAI(kind, idea, {
+        rarity,
+        saveToLibrary: true,
+        useLowestCost: true,
+        learnNativeExamples: true,
+      });
       if (r.ok || r.payload) {
         UI.state.aiForged = {
           kind,
           payload: r.payload,
           rawJson: JSON.stringify(r.payload, null, 2),
-          saved: false,
+          saved: !!r.savedToLibrary,
         };
-        renderForgePending();
-        toast(r.ok ? '已生成预览，请决定存入造物库、拼入开局或丢弃' : '已生成但部分字段需手改：' + r.reason, 4200);
+        UI.state.zwKind = kind;
+        renderZaowuSubTab();
+        if (r.ok && r.savedToLibrary) {
+          toast(`已按同品质最低档先存入自定义${ZAOWU_LABELS[kind]}：${r.payload.name}`, 3800);
+        } else {
+          toast(r.ok ? '已生成预览（未连接角色卡，暂未写入自定义类）' : '已生成但部分字段需手改：' + r.reason, 4200);
+        }
       } else {
         toast('生成失败：' + r.reason, 4200);
       }
@@ -9305,6 +12075,29 @@ async function onAction(act, el) {
       if (row) row.remove();
       break;
     }
+    case 'asc-add': {
+      const slot = el && el.dataset.ascSlot;
+      const host = UI.root.querySelector(`[data-asc-list="${slot}"]`);
+      if (!host || !slot) break;
+      if (host.querySelector('.do-none')) host.innerHTML = '';
+      host.insertAdjacentHTML('beforeend', ascRowHtml(slot, '', {}));
+      break;
+    }
+    case 'asc-del': {
+      const row = el && el.closest('.do-asc-row');
+      if (row) row.remove();
+      break;
+    }
+    case 'repair-mvu-asc': {
+      if (typeof repairCurrentChatAscension !== 'function') { toast('当前版本不支持自动修复'); break; }
+      const r = await repairCurrentChatAscension();
+      if (r.ok) {
+        toast(`已规范修复当前聊天 Lv.${r.level || '?'} 登神长阶（${r.isOpen ? '已开启' : '未开启'} · 法则 ${r.lawCount} · ${r.via}）`, 3800);
+      } else {
+        toast('修复失败：' + r.reason, 4200);
+      }
+      break;
+    }
     case 'edit-apply-json': applyEditJson(); break;
 
     /* ----- 世界书绑定卡、勾选与方案保存 ----- */
@@ -9382,6 +12175,13 @@ async function onAction(act, el) {
     }
 
     /* ----- LLM 与提示词 ----- */
+    case 'refresh-profiles': {
+      renderConnectionProfilesSelect();
+      renderProviderTag();
+      const info = typeof listConnectionProfiles === 'function' ? listConnectionProfiles() : { profiles: [] };
+      toast(info.profiles.length ? `已读取 ${info.profiles.length} 个酒馆连接预设` : '未检测到酒馆连接预设，请先在酒馆「API 连接」保存预设', 2600);
+      break;
+    }
     case 'save-llm': {
       const patch = readLlmForm();
       saveLLMConfig(patch);
@@ -9400,7 +12200,7 @@ async function onAction(act, el) {
       break;
     }
     case 'clear-llm': {
-      saveLLMConfig({ mode: 'openai', baseUrl: '', apiKey: '', model: '', polishOpening: false });
+      saveLLMConfig({ mode: 'openai', profileId: '', profileName: '', profileIncludePreset: false, baseUrl: '', apiKey: '', model: '', polishOpening: false });
       fillLlmForm();
       renderProviderTag();
       UI.root.querySelector('[data-llm-status]').textContent = '已清除';
@@ -9429,6 +12229,41 @@ async function onAction(act, el) {
   }
 }
 
+function renderConnectionProfilesSelect() {
+  if (!UI.root) return;
+  const sel = UI.root.querySelector('[data-llm="profileId"]');
+  const cntTag = UI.root.querySelector('[data-profile-count]');
+  if (!sel) return;
+  const info = typeof listConnectionProfiles === 'function'
+    ? listConnectionProfiles()
+    : { ok: false, available: false, selectedProfileId: '', profiles: [] };
+  const activeProf = info.profiles.find(p => p.id === info.selectedProfileId);
+  const opts = [
+    `<option value="__current__">跟随酒馆当前连接预设${activeProf ? `（${esc(activeProf.name)}）` : ''}</option>`,
+  ];
+  info.profiles.forEach(p => {
+    const detail = [p.model, p.api].filter(Boolean).join(' · ');
+    opts.push(`<option value="${esc(p.id)}" data-profile-name="${esc(p.name)}">${esc(p.name)}${detail ? ` (${esc(detail)})` : ''}</option>`);
+  });
+  sel.innerHTML = opts.join('');
+
+  const curId = llmConfig.profileId || '';
+  if (curId && (curId === '__current__' || info.profiles.some(p => p.id === curId))) {
+    sel.value = curId;
+  } else if (llmConfig.profileName) {
+    const byName = info.profiles.find(p => p.name === llmConfig.profileName);
+    sel.value = byName ? byName.id : '__current__';
+  } else {
+    sel.value = info.selectedProfileId || (info.profiles[0] && info.profiles[0].id) || '__current__';
+  }
+
+  if (cntTag) {
+    cntTag.textContent = info.profiles.length
+      ? `${info.profiles.length} 个预设${info.available ? '' : '（请求服务未就绪）'}`
+      : '未读取到预设';
+  }
+}
+
 function readLlmForm() {
   const out = {};
   UI.root.querySelectorAll('[data-llm]').forEach(el => {
@@ -9437,15 +12272,20 @@ function readLlmForm() {
     else if (el.type === 'number') out[key] = Number(el.value);
     else out[key] = el.value.trim();
   });
+  const profSel = UI.root.querySelector('[data-llm="profileId"]');
+  if (profSel && profSel.selectedOptions && profSel.selectedOptions[0]) {
+    out.profileName = profSel.selectedOptions[0].dataset.profileName || '';
+  }
   return out;
 }
 
 function fillLlmForm() {
+  renderConnectionProfilesSelect();
   UI.root.querySelectorAll('[data-llm]').forEach(el => {
     const key = el.dataset.llm;
     const v = llmConfig[key];
     if (el.type === 'checkbox') el.checked = !!v;
-    else el.value = v == null ? '' : v;
+    else if (v != null && !(key === 'profileId' && !v)) el.value = v;
   });
   syncLlmModeVisibility();
 }
@@ -9453,16 +12293,20 @@ function fillLlmForm() {
 function syncLlmModeVisibility() {
   if (!UI.root) return;
   const modeEl = UI.root.querySelector('[data-llm="mode"]');
-  const box = UI.root.querySelector('[data-llm-openai-box]');
-  if (modeEl && box) box.hidden = modeEl.value === 'tavern';
+  const openaiBox = UI.root.querySelector('[data-llm-openai-box]');
+  const profileBox = UI.root.querySelector('[data-llm-profile-box]');
+  const mode = modeEl ? modeEl.value : 'openai';
+  if (openaiBox) openaiBox.hidden = mode !== 'openai';
+  if (profileBox) profileBox.hidden = mode !== 'profile';
 }
 
 function renderProviderTag() {
   const info = getProviderInfo();
   const tag = UI.root && UI.root.querySelector('[data-provider]');
   if (tag) tag.textContent = info.label;
-  const aiTag = UI.root && UI.root.querySelector('[data-ai-provider]');
-  if (aiTag) aiTag.textContent = info.label;
+  if (UI.root) {
+    UI.root.querySelectorAll('[data-ai-provider]').forEach(el => { el.textContent = info.label; });
+  }
 }
 
 function openPanel(tab) {
@@ -9668,6 +12512,7 @@ function mountUI() {
       updateLoreStatusBar();
     }
     if (ev.target.matches('[data-llm="mode"]')) {
+      if (ev.target.value === 'profile') renderConnectionProfilesSelect();
       syncLlmModeVisibility();
     }
     if (ev.target.matches('[data-prompt-id]')) {
@@ -9834,11 +12679,14 @@ const DestinyOpening = {
   /* 模型接口与 AI 生成 */
   setProvider, getProvider: getProviderInfo, complete, testLLM, checkOpeningText,
   setLLM: saveLLMConfig, getLLM: getLLMConfig, loadLLM: loadLLMConfig,
+  connectionProfiles: listConnectionProfiles,
   getLastLlmError,
   ai: {
     generateFullOpening: generateFullOpeningWithAI,
     forgeItem: forgeZaowuItemWithAI,
     generatePartner: generatePartnerWithAI,
+    generateCharacter: generateCharacterProfileWithAI,
+    generateSingle: generateSingleItemWithAI,
     extractJson: extractJsonFromText,
   },
 
@@ -9890,9 +12738,15 @@ const DestinyOpening = {
     budget: LORE_CHAR_BUDGET,
   },
 
-  /* 手动修改后的重算 */
+  /* 手动修改后的重算与登神长阶规范化 */
   recalc: recalcHero,
   clean: cleanBundle,
+  ascension: {
+    normalize: normalizeAscension,
+    toStairway: ascensionToCustomStartStairway,
+    sanitizeStatData: sanitizeStatDataAscension,
+    repairCurrentChat: repairCurrentChatAscension,
+  },
 
   /* 接入与 UI */
   inject: bundle => injectStatData(buildStatData(bundle)),
@@ -9918,7 +12772,16 @@ const DestinyOpening = {
     status: getCustomStartStatus,
     capture: captureFromCustomStart,
     applyToUI: applyToCustomStart,
+    applyCharacterToUI: applyCharacterOnlyToCustomStart,
+    contextSummary: buildCustomStartContextSummary,
     openMessage: openCustomStartMessage,
+    native: {
+      load: loadNativeCustomStartData,
+      list: listNativeOpeningPresets,
+      buildLearningBlock: buildNativePresetLearningBlock,
+      resolveAssetBase: resolveCustomStartAssetBase,
+      parseJson5Loose,
+    },
   },
 
   /* 命定造物 0.2.1 完整移植（存储 + 运行时） */
@@ -9926,6 +12789,10 @@ const DestinyOpening = {
     KEY: ZAOWU_KEY,
     FORMAT: ZAOWU_FORMAT,
     schema: ZAOWU_SCHEMA,
+    MIN_COSTS: typeof CUSTOM_START_MIN_COSTS !== 'undefined' ? CUSTOM_START_MIN_COSTS : null,
+    lowestCost: getLowestRarityCost,
+    normalizePayload: normalizeGeneratedZaowuPayload,
+    saveOpeningProducts: saveGeneratedOpeningProductsToLibrary,
     status: zaowuStatus,
     list: listZaowuTemplates,
     save: saveZaowuTemplate,
