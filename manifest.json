@@ -1,0 +1,12 @@
+{
+  "display_name": "命定开局生成器",
+  "loading_order": 240,
+  "requires": [],
+  "optional": [],
+  "js": "index.js",
+  "css": "style.css",
+  "author": "DSH",
+  "version": "2.0.0",
+  "auto_update": true,
+  "homePage": ""
+}
