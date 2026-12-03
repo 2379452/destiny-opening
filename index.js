@@ -1,5 +1,5 @@
 /* =============================================================
- * 命定开局生成器 / Destiny Opening Forge v2.1.0
+ * 命定开局生成器 / Destiny Opening Forge v2.2.0
  * 世界观：命定之诗与黄昏之歌 v4.3（复兴纪元 488 · 阿斯塔利亚）
  *
  * 扩展用法：整个文件夹放进
@@ -21,7 +21,7 @@
  * 《核心数值总表》《品质效果限定规则》《经济价格指南》
  * ============================================================= */
 
-const VERSION = '2.1.0';
+const VERSION = '2.2.0';
 
 const ERA = { name: '复兴纪元', year: 488 };
 
@@ -1508,6 +1508,9 @@ function generateOpening(opts) {
   const reincarnationPoints = opts.reincarnationPoints != null && Number.isFinite(Number(opts.reincarnationPoints))
     ? Number(opts.reincarnationPoints)
     : rollReincarnationPoints(rng);
+  const destinyPoints = opts.destinyPoints != null && Number.isFinite(Number(opts.destinyPoints))
+    ? Math.max(0, Number(opts.destinyPoints))
+    : 0;
   const bundle = {
     id: 'open-' + Date.now().toString(36),
     seed,
@@ -1532,7 +1535,7 @@ function generateOpening(opts) {
       level, tier: tier.t,
       attrs: rolled.attrs, base: rolled.base, alloc: rolled.alloc,
       hp: res.hp, mp: res.mp, sp: res.sp,
-      money, reincarnationPoints, destinyPoints: 0,
+      money, reincarnationPoints, destinyPoints,
       currency: currencyOf(region),
       identities, jobs, skills, equipment, backpack,
       assets: {},
@@ -1613,6 +1616,71 @@ function rollCharacterProfile(currentBundle, opts) {
   return recalcHero(next);
 }
 
+/** 创建一个干净的空白自定义开局骨架（不含随机钩子、关系与多余任务） */
+function createBlankOpening(opts) {
+  opts = opts || {};
+  const talent = resolveTalentSpec(opts.talent || 'cs_putong');
+  const level = Math.max(1, Math.min(25, Number(opts.level) || 1));
+  const tier = tierOf(level);
+  const region = REGIONS[0];
+  const city = '灰石镇';
+  const spot = '集市广场';
+  const race = RACES[0];
+  const base = { 力量: 4, 敏捷: 4, 体质: 5, 智力: 4, 精神: 5 };
+  const alloc = { 力量: 0, 敏捷: 0, 体质: 0, 智力: 0, 精神: 0 };
+  const attrs = {};
+  ATTR_KEYS.forEach(k => { attrs[k] = base[k] + (tier.t - 1) + alloc[k]; });
+  const when = { year: ERA.year, month: 1, day: 1, weekday: '星期一', hour: 9, minute: 0 };
+  const timeStr = `${ERA.name}${when.year}年-${when.month}月-${when.day}日-${when.weekday}-09:00`;
+  const placeStr = `${region.大陆}-${region.方位}-${region.势力}-${city}-${spot}`;
+  const reincarnationPoints = opts.reincarnationPoints != null && Number.isFinite(Number(opts.reincarnationPoints))
+    ? Math.max(0, Number(opts.reincarnationPoints))
+    : 1000;
+  const destinyPoints = opts.destinyPoints != null && Number.isFinite(Number(opts.destinyPoints))
+    ? Math.max(0, Number(opts.destinyPoints))
+    : 0;
+  const bundle = {
+    id: 'forge-' + Date.now().toString(36),
+    seed: 'forge:' + Date.now().toString(36),
+    version: VERSION,
+    createdAt: new Date().toISOString(),
+    options: {
+      race: race.id, region: region.id, origin: 'custom', talent: talent.id,
+      hook: '', gender: 'male', level, seed: 'forge',
+    },
+    when,
+    world: {
+      时间: timeStr,
+      地点: placeStr,
+      region, city, spot, place2: spot,
+      era: ERA.name, year: ERA.year, month: MONTHS[0],
+    },
+    hero: {
+      race, raceName: race.name, gender: 'male', genderLabel: '男', age: 18,
+      origin: { id: 'custom', name: '平民', 钱: [0, 99999999] },
+      talent, talentLevel: talent.name,
+      customStartRule: true,
+      level, tier: tier.t,
+      attrs, base, alloc,
+      hp: 0, mp: 0, sp: 0,
+      money: 100, reincarnationPoints, destinyPoints,
+      currency: currencyOf(region),
+      identities: ['平民'], jobs: [],
+      skills: {}, equipment: {}, backpack: {}, assets: {},
+      note: race.note || '',
+    },
+    relations: {},
+    news: buildNews(makeRng('blank-opening'), region, city, spot, race.name),
+    missions: {},
+    hook: { id: '', title: '', 关注度: '', 任务: '', 异常: '', 目标: '' },
+    rules: JSON.parse(JSON.stringify(RULES.source)),
+    checks: {},
+    background: { name: '【自定义开局】', description: '' },
+    warnings: [],
+  };
+  return recalcHero(bundle);
+}
+
 /* ---------- 8. stat_data ---------- */
 function resourceBlock(cur, max) {
   return { 当前: cur, 上限: { _基础: max, 额外: 0 } };
@@ -1637,7 +1705,7 @@ function buildStatData(bundle) {
     金钱: h.money,
     背包: h.backpack,
     装备: h.equipment,
-    资产: {},
+    资产: h.assets || {},
     技能: h.skills,
     登神长阶: { 是否开启: false, 要素: {}, 权能: {}, 法则: {}, 神位: '', 神国: { 名称: '', 描述: '' } },
   };
@@ -1646,7 +1714,7 @@ function buildStatData(bundle) {
     世界: { 时间: bundle.world.时间, 地点: bundle.world.地点 },
     任务列表: bundle.missions,
     主角,
-    命运点数: 0,
+    命运点数: Number(h.destinyPoints) || 0,
     关系列表: bundle.relations,
     新闻: bundle.news,
   };
@@ -1714,21 +1782,25 @@ function toYaml(bundleOrStat) {
 /* ---------- 10. 世界书条目 / 注入文本 ---------- */
 function toWorldEntry(bundle) {
   const h = bundle.hero;
-  const content = [
+  const hook = bundle.hook || {};
+  const hookTitle = hook.title || '';
+  const lines = [
     '<开局>',
     `时间: ${bundle.world.时间}`,
     `地点: ${bundle.world.地点}`,
     `身份: ${h.identities.join('、') || '无籍人'}｜${h.jobs.join('、') || '无业'}`,
-    `已知: ${bundle.hook.任务}`,
-    `未解: ${bundle.hook.异常}`,
-    `性情: ${h.raceName}，${h.origin.name}，${h.talent.name}天赋`,
-    '</开局>',
-  ].join('\n');
+  ];
+  if (hook.任务) lines.push(`已知: ${hook.任务}`);
+  if (hook.异常) lines.push(`未解: ${hook.异常}`);
+  lines.push(`性情: ${h.raceName}，${(h.origin && h.origin.name) || '自定义'}，${(h.talent && h.talent.name) || h.talentLevel || '普通'}天赋`);
+  lines.push('</开局>');
+  const content = lines.join('\n');
+  const keys = [bundle.world.city, bundle.world.spot, hookTitle].filter(Boolean);
   return {
     uid: 0,
-    key: [bundle.world.city, bundle.world.spot, bundle.hook.title],
+    key: keys.length ? keys : ['开局'],
     keysecondary: [],
-    comment: `[开局][自定义]${bundle.world.city}·${bundle.hook.title}`,
+    comment: `[开局][自定义]${bundle.world.city || '阿斯塔利亚'}·${hookTitle || '启程'}`,
     content,
     constant: true,
     selective: false,
@@ -1925,6 +1997,7 @@ function recalcHero(bundle) {
 function cleanBundle(bundle) {
   const b = JSON.parse(JSON.stringify(bundle));
   delete b.opening;
+  delete b._assembledCosts;
   return b;
 }
 
@@ -3715,9 +3788,10 @@ function skillToZaowu(name, s, seed) {
 function partnerToZaowu(name, npc, bundle) {
   const a = npc.属性 || {};
   const lv = Math.max(1, Math.min(25, Number(npc.等级) || 1));
+  const savedCost = bundle && bundle._assembledCosts && bundle._assembledCosts.partner && bundle._assembledCosts.partner[name];
   return {
     name,
-    cost: npc.cost != null ? Number(npc.cost) : 0,
+    cost: npc.cost != null ? Number(npc.cost) : (savedCost != null ? Number(savedCost) : 0),
     race: npc.种族 || (bundle && bundle.hero && bundle.hero.raceName) || '人类',
     lifeLevel: TIER_LABEL[Math.min(6, Math.max(0, Math.ceil(lv / 4) - 1))],
     level: lv,
@@ -3746,10 +3820,15 @@ function partnerToZaowu(name, npc, bundle) {
 
 function backgroundToZaowu(bundle) {
   const h = bundle.hero;
-  const loc = bundle.world.地点.split('-');
+  const loc = String((bundle.world && bundle.world.地点) || '').split('-');
+  const city = (bundle.world && bundle.world.city) || loc[loc.length - 1] || '未知';
+  const customBg = bundle.background && bundle.background.description && String(bundle.background.description).trim();
+  const hookTitle = (bundle.hook && bundle.hook.title) || '';
   return {
-    name: `开局·${bundle.world.city || loc[loc.length - 1] || '未知'}·${(bundle.hook && bundle.hook.title) || '启程'}`,
-    description: [
+    name: (customBg && bundle.background.name && bundle.background.name !== '【自定义开局】')
+      ? bundle.background.name
+      : `开局·${city}·${hookTitle || h.raceName || '启程'}`,
+    description: customBg || [
       `${bundle.world.时间}，${bundle.world.地点}。`,
       `你是${h.raceName}，${(h.identities || []).join('、') || '无籍人'}，${(h.jobs || []).join('、') || '无业'}。`,
       bundle.hook && bundle.hook.任务 ? `眼下：${noDot(bundle.hook.任务)}。` : '',
@@ -3757,7 +3836,7 @@ function backgroundToZaowu(bundle) {
       bundle.hook && bundle.hook.目标 ? `目标：${bundle.hook.目标}。` : '',
     ].filter(Boolean).join('\n'),
     requiredRace: h.raceName,
-    requiredIdentity: loc[loc.length - 1] || bundle.world.city || '',
+    requiredIdentity: loc[loc.length - 1] || city || '',
     requiredLocation: bundle.world.地点,
   };
 }
@@ -3775,6 +3854,12 @@ function toZaowuLibrary(bundle) {
   Object.entries(bundle.hero.skills || {}).forEach(([name, s]) => {
     library.skill.push({ id: uid(seed + 'sk' + name), payload: skillToZaowu(name, s, seed), isCustom: true });
   });
+  Object.entries(bundle.hero.assets || {}).forEach(([name, a]) => {
+    const p = Object.assign({ name }, cloneJson(a), { isCustom: true });
+    if (checkZaowuPayload('asset', p)) {
+      library.asset.push({ id: uid(seed + 'as' + name), payload: p, isCustom: true });
+    }
+  });
   Object.entries(bundle.relations || {}).forEach(([name, npc]) => {
     library.partner.push({ id: uid(seed + 'pt' + name), payload: partnerToZaowu(name, npc, bundle), isCustom: true });
   });
@@ -3783,9 +3868,10 @@ function toZaowuLibrary(bundle) {
 }
 
 function toZaowuTemplate(bundle, name) {
+  const titleTail = (bundle.hook && bundle.hook.title) || (bundle.hero && bundle.hero.raceName) || '启程';
   return {
     id: uid((bundle.seed || 'tpl') + ':template'),
-    name: name || `命定开局 · ${bundle.world.city || '未知'} · ${(bundle.hook && bundle.hook.title) || '启程'}`,
+    name: name || `命定开局 · ${(bundle.world && bundle.world.city) || '未知'} · ${titleTail}`,
     updatedAt: new Date().toISOString(),
     library: toZaowuLibrary(bundle),
   };
@@ -3959,7 +4045,7 @@ function saveToArchive(bundle, name) {
   delete cleanB.opening;
   const entry = {
     id: uid((bundle.seed || 'arch') + ':' + Date.now()),
-    name: name || `命定开局 · ${bundle.world.city || '未知'} · ${(bundle.hook && bundle.hook.title) || '启程'}`,
+    name: name || `命定开局 · ${(bundle.world && bundle.world.city) || '未知'} · ${(bundle.hook && bundle.hook.title) || (bundle.hero && bundle.hero.raceName) || '启程'}`,
     savedAt: new Date().toISOString(),
     seed: bundle.seed,
     bundle: cleanB,
@@ -4998,19 +5084,25 @@ const FOE_STYLE_TEXT = `
 .foe-field-row { display:flex; flex-direction:column; gap:5px; margin-bottom:12px; }
 .foe-field-row label { font-size:.85rem; color:var(--text-light,#ccc); font-weight:600; }
 .foe-textarea { box-sizing:border-box; width:100%; min-height:92px; padding:10px 12px; border:1px solid var(--border-color,#5b4b38); border-radius:var(--radius-md,6px); background:var(--input-bg,#1c1b22); color:var(--text-color,#eee); font:inherit; line-height:1.6; resize:vertical; }
-.foe-mvu-trigger { display:inline-flex; align-items:center; gap:5px; padding:5px 11px; border:1px solid rgba(212,175,55,.65); border-radius:999px; background:rgba(24,22,30,.92); color:#f3d778; font:inherit; font-size:12px; font-weight:600; cursor:pointer; box-shadow:0 4px 12px rgba(0,0,0,.35); touch-action:manipulation; z-index:9999; }
-.foe-mvu-trigger:hover { background:#d4af37; color:#18171d; }
+.foe-mvu-trigger { display:inline-flex; align-items:center; gap:5px; padding:5px 11px; border:1px solid var(--foe-sb-border, var(--theme-card-border, var(--theme-tab-indicator, var(--border-color, rgba(212,175,55,.65))))); border-radius:999px; background:var(--foe-sb-bg, var(--theme-card-bg, var(--theme-surface-muted, var(--theme-window-bg, rgba(24,22,30,.92))))); color:var(--foe-sb-accent, var(--theme-tab-indicator, var(--theme-text-primary, #f3d778))); font:inherit; font-size:12px; font-weight:600; cursor:pointer; box-shadow:0 4px 12px rgba(0,0,0,.22); touch-action:manipulation; z-index:9999; transition:background .15s, color .15s, border-color .15s; }
+.foe-mvu-trigger:hover { background:var(--foe-sb-accent, var(--theme-tab-indicator, #d4af37)); color:var(--foe-sb-hover-text, var(--theme-window-bg, #18171d)); border-color:var(--foe-sb-accent, var(--theme-tab-indicator, #d4af37)); }
 .foe-mvu-dock { position:fixed; top:8px; left:10px; z-index:9999; pointer-events:auto; }
+.foe-mvu-overlay .foe-dialog { background:var(--foe-sb-window-bg, var(--foe-sb-bg, var(--theme-window-bg, var(--theme-card-bg, #242129)))); color:var(--foe-sb-text, var(--theme-text-primary, #eee)); border-color:var(--foe-sb-border, var(--theme-card-border, #665535)); }
+.foe-mvu-overlay .foe-dialog-header { border-bottom-color:var(--foe-sb-border, var(--theme-card-border, #665535)); }
+.foe-mvu-overlay .foe-dialog-header h2 { color:var(--foe-sb-accent, var(--theme-tab-indicator, var(--theme-text-primary, #d4af37))); }
+.foe-mvu-overlay .foe-dialog-footer { border-top-color:var(--foe-sb-border, var(--theme-card-border, #665535)); }
+.foe-mvu-overlay .foe-button { border-color:var(--foe-sb-border, var(--theme-card-border, var(--foe-sb-accent, #d4af37))); background:var(--foe-sb-bg, var(--theme-card-bg, rgba(255,255,255,.04))); color:var(--foe-sb-text, var(--theme-text-primary, #eee)); }
+.foe-mvu-overlay .foe-button:hover:not(:disabled), .foe-mvu-overlay .foe-primary { background:var(--foe-sb-accent, var(--theme-tab-indicator, #d4af37)); color:var(--foe-sb-hover-text, var(--theme-window-bg, #18171d)); border-color:var(--foe-sb-accent, var(--theme-tab-indicator, #d4af37)); }
 .foe-mvu-tabs { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px; }
-.foe-mvu-tab { padding:6px 12px; border:1px solid var(--border-color,#5b4b38); border-radius:999px; background:rgba(255,255,255,.03); color:var(--text-color,#eee); font:inherit; font-size:.84rem; cursor:pointer; touch-action:manipulation; }
-.foe-mvu-tab.active { border-color:#d4af37; background:rgba(212,175,55,.2); color:#f3d778; font-weight:700; }
-.foe-mvu-card { display:flex; flex-direction:column; gap:6px; padding:10px 12px; margin-bottom:8px; border:1px solid var(--border-color,#5b4b38); border-radius:8px; background:rgba(0,0,0,.22); }
+.foe-mvu-tab { padding:6px 12px; border:1px solid var(--foe-sb-border, var(--theme-card-border, var(--border-color,#5b4b38))); border-radius:999px; background:var(--foe-sb-bg, var(--theme-surface-muted, rgba(255,255,255,.03))); color:var(--foe-sb-text, var(--theme-text-primary, var(--text-color,#eee))); font:inherit; font-size:.84rem; cursor:pointer; touch-action:manipulation; }
+.foe-mvu-tab.active { border-color:var(--foe-sb-accent, var(--theme-tab-indicator, #d4af37)); background:var(--foe-sb-accent, var(--theme-tab-indicator, #d4af37)); color:var(--foe-sb-hover-text, var(--theme-window-bg, #18171d)); font-weight:700; }
+.foe-mvu-card { display:flex; flex-direction:column; gap:6px; padding:10px 12px; margin-bottom:8px; border:1px solid var(--foe-sb-border, var(--theme-card-border, var(--border-color,#5b4b38))); border-radius:8px; background:var(--foe-sb-bg, var(--theme-card-bg, rgba(0,0,0,.22))); }
 .foe-mvu-card-head { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
-.foe-mvu-card-title { font-weight:700; color:#f3d778; font-size:.95rem; overflow-wrap:anywhere; }
-.foe-mvu-card-meta { font-size:.82rem; color:var(--text-light,#bbb); line-height:1.5; overflow-wrap:anywhere; }
+.foe-mvu-card-title { font-weight:700; color:var(--foe-sb-accent, var(--theme-tab-indicator, var(--theme-text-primary, #f3d778))); font-size:.95rem; overflow-wrap:anywhere; }
+.foe-mvu-card-meta { font-size:.82rem; color:var(--foe-sb-muted, var(--theme-text-muted, var(--theme-text-secondary, var(--text-light,#bbb)))); line-height:1.5; overflow-wrap:anywhere; }
 @media (max-width:768px) {
   .header-controls .control-buttons { flex-wrap:wrap; gap:6px; }
-  .foe-template-button, .foe-forge-button, .foe-roll-attrs-button { min-height:38px; padding:6px 10px; font-size:.85rem; }
+  .foe-template-button, .foe-forge-button { min-height:38px; padding:6px 10px; font-size:.85rem; }
   .foe-overlay { padding:8px; }
   .foe-dialog { max-height:95vh; width:96vw; }
   .foe-dialog-body, .foe-dialog-header, .foe-dialog-footer { padding:12px 14px; }
@@ -5192,38 +5284,13 @@ class FatedOpeningEnhancer {
       }
       if (!headerBtns.querySelector('.foe-forge-button')) {
         const forgeBtn = foeBtn(this.doc, '', () => {
-          if (typeof openPanel === 'function') openPanel('archive');
+          if (typeof openPanel === 'function') openPanel('edit');
         }, 'foe-forge-button');
-        forgeBtn.append(foeIcon(this.doc, 'fa-dice'), foeEl(this.doc, 'span', 'button-text', '开局生成器'));
-        forgeBtn.title = '打开命定开局生成器（管理历史/新开局与世界书）';
+        forgeBtn.append(foeIcon(this.doc, 'fa-hammer'), foeEl(this.doc, 'span', 'button-text', '开局生成器'));
+        forgeBtn.title = '打开命定开局生成器（造物拼接 / 开局库 / 世界书）';
         const anchor = headerBtns.querySelector('.foe-template-button') || sample;
         if (anchor) anchor.after(this.ownedNode(foeCopyVueLook(forgeBtn, sample)));
         else headerBtns.append(this.ownedNode(forgeBtn));
-      }
-      if (!headerBtns.querySelector('.foe-roll-attrs-button')) {
-        const rollAttrBtn = foeBtn(this.doc, '', () => this.attempt(() => {
-          const ch = this.character.character || {};
-          const lv = Math.max(1, Math.min(25, Number(ch.level) || 1));
-          const tName = ch.talentLevel && resolveTalentSpec ? ch.talentLevel : (ch.talentLevel || '普通');
-          const spec = typeof resolveTalentSpec === 'function' ? resolveTalentSpec(tName) : { id: 'cs_putong', name: '普通', min: 22, max: 22, points: 22, isCustomStart: true };
-          const rng = typeof makeRng === 'function' ? makeRng(Date.now().toString(36) + Math.random()) : null;
-          if (!ch.talentLevel && this.character.updateCharacterField) {
-            this.character.updateCharacterField('talentLevel', spec.name);
-          }
-          if (typeof rollAttrsWithRules === 'function' && rng) {
-            const raceMeta = (typeof RACES !== 'undefined' && RACES.find(r => ch.race && ch.race.includes(r.name))) || {};
-            const rolled = rollAttrsWithRules(rng, spec, raceMeta.bias || {}, lv);
-            ch.basePoints = cloneJson(rolled.base);
-            ch.attributePoints = cloneJson(rolled.alloc);
-            const summary = ATTR_KEYS.map(k => k.slice(0, 1) + rolled.attrs[k]).join(' ');
-            this.notice(`已按 Lv.${lv} / 「${spec.name}」规则 Roll 五维：${summary}`, 'success');
-          }
-        }), 'foe-roll-attrs-button');
-        rollAttrBtn.append(foeIcon(this.doc, 'fa-wand-sparkles'), foeEl(this.doc, 'span', 'button-text', 'Roll属性'));
-        rollAttrBtn.title = '按当前等级与天赋规则一键 Roll 五维基础点与升级点';
-        const anchor2 = headerBtns.querySelector('.foe-forge-button') || headerBtns.querySelector('.foe-template-button') || sample;
-        if (anchor2) anchor2.after(this.ownedNode(foeCopyVueLook(rollAttrBtn, sample)));
-        else headerBtns.append(this.ownedNode(rollAttrBtn));
       }
     }
 
@@ -5967,6 +6034,143 @@ function isMvuStatusBarDoc(doc, frameEl) {
   return hasTabs;
 }
 
+/* ---------- MVU 状态栏主题颜色解析 & 实时跟随 ---------- */
+function parseCssColorLuminance(colorStr) {
+  const s = String(colorStr || '').trim();
+  if (!s || s === 'transparent') return null;
+  let r, g, b;
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(s);
+  if (hex) {
+    const h = hex[1];
+    if (h.length === 3) {
+      r = parseInt(h[0] + h[0], 16);
+      g = parseInt(h[1] + h[1], 16);
+      b = parseInt(h[2] + h[2], 16);
+    } else {
+      r = parseInt(h.slice(0, 2), 16);
+      g = parseInt(h.slice(2, 4), 16);
+      b = parseInt(h.slice(4, 6), 16);
+    }
+  } else {
+    const rgb = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$/i.exec(s);
+    if (!rgb) return null;
+    if (rgb[4] !== undefined && Number(rgb[4]) === 0) return null;
+    r = Number(rgb[1]);
+    g = Number(rgb[2]);
+    b = Number(rgb[3]);
+  }
+  if (![r, g, b].every(Number.isFinite)) return null;
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+}
+
+function isOpaqueColor(val) {
+  const s = String(val || '').trim();
+  if (!s || s === 'transparent' || s === 'none') return false;
+  if (/^rgba\([^)]*,\s*0(?:\.0+)?\s*\)$/i.test(s)) return false;
+  return true;
+}
+
+function resolveStatusBarTheme(doc) {
+  if (!doc) return { bg: '', windowBg: '', border: '', accent: '', text: '', muted: '', hoverText: '', mode: '' };
+  const win = doc.defaultView;
+  const getCS = (win && typeof win.getComputedStyle === 'function')
+    ? el => win.getComputedStyle(el)
+    : (typeof getComputedStyle === 'function' ? el => getComputedStyle(el) : null);
+
+  const qs = sel => {
+    try { return typeof doc.querySelector === 'function' ? doc.querySelector(sel) : null; }
+    catch (e) { return null; }
+  };
+
+  const candidates = [
+    doc.documentElement,
+    doc.body,
+    qs('[data-theme-mode]'),
+    qs('#app > *'),
+    qs('#app'),
+    qs('.status-bar, #status-bar, [class*="StatusBar" i], [class*="Window" i]'),
+  ].filter(Boolean);
+
+  const readVar = names => {
+    if (!getCS) return '';
+    for (const el of candidates) {
+      let cs = null;
+      try { cs = getCS(el); } catch (e) { cs = null; }
+      if (!cs || typeof cs.getPropertyValue !== 'function') continue;
+      for (const n of names) {
+        const v = String(cs.getPropertyValue(n) || '').trim();
+        if (v) return v;
+      }
+    }
+    return '';
+  };
+
+  let mode = '';
+  for (const el of candidates) {
+    if (typeof el.getAttribute === 'function') {
+      const m = el.getAttribute('data-theme-mode') || el.getAttribute('data-theme');
+      if (m) { mode = String(m).trim(); break; }
+    }
+  }
+
+  let accent = readVar(['--theme-tab-indicator', '--theme-accent', '--theme-primary', '--accent-color', '--primary-color']);
+  let bg = readVar(['--theme-card-bg', '--theme-surface-muted', '--theme-window-bg', '--card-bg', '--bg-color']);
+  let windowBg = readVar(['--theme-window-bg', '--theme-card-bg', '--card-bg', '--primary-bg']) || bg;
+  let border = readVar(['--theme-card-border', '--theme-border', '--border-color']);
+  let text = readVar(['--theme-text-primary', '--text-color']);
+  let muted = readVar(['--theme-text-muted', '--theme-text-secondary', '--text-light']);
+
+  if (getCS && (!accent || !bg || !border || !text)) {
+    const tabEl = qs('[role="tab"][aria-selected="true"], [class*="tabActive" i], [class*="active" i][class*="tab" i], [role="tab"], button:not(.foe-button):not(.foe-mvu-trigger)');
+    const panelEl = qs('[class*="card" i], [class*="window" i], #app > div') || doc.body;
+    if (panelEl) {
+      try {
+        const pcs = getCS(panelEl);
+        if (!bg && isOpaqueColor(pcs.backgroundColor)) bg = pcs.backgroundColor;
+        if (!windowBg && isOpaqueColor(pcs.backgroundColor)) windowBg = pcs.backgroundColor;
+        if (!border && isOpaqueColor(pcs.borderColor || pcs.borderTopColor)) border = pcs.borderColor || pcs.borderTopColor;
+        if (!text && isOpaqueColor(pcs.color)) text = pcs.color;
+      } catch (e) { /* ignore */ }
+    }
+    if (tabEl) {
+      try {
+        const tcs = getCS(tabEl);
+        if (!accent && isOpaqueColor(tcs.borderBottomColor)) accent = tcs.borderBottomColor;
+        if (!accent && isOpaqueColor(tcs.color)) accent = tcs.color;
+        if (!bg && isOpaqueColor(tcs.backgroundColor)) bg = tcs.backgroundColor;
+      } catch (e) { /* ignore */ }
+    }
+  }
+
+  const lum = parseCssColorLuminance(accent);
+  const hoverText = lum !== null
+    ? (lum > 0.55 ? '#18171d' : '#ffffff')
+    : (mode === 'light' ? '#ffffff' : '#18171d');
+
+  return { bg, windowBg, border, accent, text, muted, hoverText, mode };
+}
+
+function applyStatusBarTheme(el, theme) {
+  if (!el || !el.style || !theme) return;
+  const map = {
+    '--foe-sb-bg': theme.bg,
+    '--foe-sb-window-bg': theme.windowBg,
+    '--foe-sb-border': theme.border,
+    '--foe-sb-accent': theme.accent,
+    '--foe-sb-text': theme.text,
+    '--foe-sb-muted': theme.muted,
+    '--foe-sb-hover-text': theme.hoverText,
+  };
+  Object.entries(map).forEach(([k, v]) => {
+    if (v) el.style.setProperty(k, v);
+    else el.style.removeProperty(k);
+  });
+  if (typeof el.setAttribute === 'function') {
+    if (theme.mode) el.setAttribute('data-foe-sb-mode', theme.mode);
+    else if (typeof el.removeAttribute === 'function') el.removeAttribute('data-foe-sb-mode');
+  }
+}
+
 class MvuStatusBookmarkEnhancer {
   constructor(doc, frameEl, notice) {
     this.doc = doc;
@@ -5975,6 +6179,9 @@ class MvuStatusBookmarkEnhancer {
     this.notice = notice;
     this.alive = true;
     this.activeKind = 'equipment';
+    this.theme = null;
+    this.themeScheduled = false;
+    this.themeTimers = [];
     this.dialogs = new FoeDialogHost(doc);
 
     this.style = foeEl(doc, 'style');
@@ -5988,11 +6195,42 @@ class MvuStatusBookmarkEnhancer {
     }, 'foe-mvu-trigger');
     this.dock.append(this.trigger);
     doc.body.append(this.dock);
+
+    this.syncTheme();
+    const win = doc.defaultView;
+    const scheduleTheme = () => {
+      if (!this.alive || this.themeScheduled) return;
+      this.themeScheduled = true;
+      const raf = (win && win.requestAnimationFrame) || (fn => setTimeout(fn, 16));
+      raf(() => {
+        this.themeScheduled = false;
+        if (this.alive) this.syncTheme();
+      });
+    };
+    const Obs = (win && win.MutationObserver) || (typeof MutationObserver !== 'undefined' ? MutationObserver : null);
+    this.themeObserver = Obs ? new Obs(scheduleTheme) : null;
+    if (this.themeObserver) {
+      const attrOpts = { attributes: true, attributeFilter: ['style', 'class', 'data-theme-mode', 'data-theme'] };
+      if (doc.documentElement) this.themeObserver.observe(doc.documentElement, attrOpts);
+      if (doc.body) this.themeObserver.observe(doc.body, Object.assign({ childList: true, subtree: true }, attrOpts));
+      if (doc.head) this.themeObserver.observe(doc.head, { childList: true, subtree: true, characterData: true });
+    }
+    this.themeTimers.push(setTimeout(() => { if (this.alive) this.syncTheme(); }, 300));
+    this.themeTimers.push(setTimeout(() => { if (this.alive) this.syncTheme(); }, 1200));
+  }
+
+  syncTheme() {
+    if (!this.alive || !this.doc) return;
+    this.theme = resolveStatusBarTheme(this.doc);
+    applyStatusBarTheme(this.dock, this.theme);
+    this.doc.querySelectorAll('.foe-mvu-overlay').forEach(ov => applyStatusBarTheme(ov, this.theme));
   }
 
   openDialog() {
     const doc = this.doc;
     const dlg = this.dialogs.open('从 MVU 状态栏收藏到造物库');
+    dlg.overlay.classList.add('foe-mvu-overlay');
+    this.syncTheme();
     const statRes = typeof getCurrentStatData === 'function' ? getCurrentStatData(this.messageId) : { ok: false, reason: '无法读取状态栏数据' };
 
     const tabBar = foeEl(doc, 'div', 'foe-mvu-tabs');
@@ -6071,6 +6309,8 @@ class MvuStatusBookmarkEnhancer {
   destroy() {
     if (!this.alive) return;
     this.alive = false;
+    if (this.themeObserver) this.themeObserver.disconnect();
+    (this.themeTimers || []).forEach(t => clearTimeout(t));
     this.dialogs.destroy();
     this.dock.remove();
     this.style.remove();
@@ -6302,6 +6542,9 @@ const zaowuRuntimeHelpers = {
   FOE_FIELD_MAP_ITEM,
   FOE_FIELD_MAP_ASSET,
   FOE_FIELD_MAP_PARTNER,
+  parseCssColorLuminance,
+  resolveStatusBarTheme,
+  applyStatusBarTheme,
 };
 
 /* ---------- 28_custom_start.js ---------- */
@@ -6786,7 +7029,7 @@ function bundleToStartPreset(bundle, opts) {
     ? rawTalentName
     : (legacyToCsTalent[rawTalentName] || (csTalentNames.has(prevChar.talentLevel) ? prevChar.talentLevel : '普通'));
 
-  const name = opts.name || baseSrc.name || `命定开局 · ${bundle.world.city || '未知'} · ${(bundle.hook && bundle.hook.title) || '启程'}`;
+  const name = opts.name || baseSrc.name || `命定开局 · ${(bundle.world && bundle.world.city) || '未知'} · ${(bundle.hook && bundle.hook.title) || h.raceName || '启程'}`;
   const character = Object.assign({}, defaultStartCharacter(), prevChar, {
     name: h.name !== undefined ? h.name : (prevChar.name !== undefined ? prevChar.name : '无名旅人'),
     age: Number(h.age) || prevChar.age || 18,
@@ -6948,6 +7191,119 @@ async function openCustomStartMessage() {
   return { ok: false, reason: '当前聊天已有对话消息；请新开聊天或切回「自定义开局」楼层' };
 }
 
+/* ---------- 从造物库调取条目自主拼接进当前开局 ---------- */
+function ensureAssembleBundle(bundle) {
+  const b = bundle && bundle.hero ? bundle : (typeof createBlankOpening === 'function' ? createBlankOpening() : null);
+  if (!b || !b.hero) return null;
+  b.hero.equipment = isPlainObject(b.hero.equipment) ? b.hero.equipment : {};
+  b.hero.skills = isPlainObject(b.hero.skills) ? b.hero.skills : {};
+  b.hero.backpack = isPlainObject(b.hero.backpack) ? b.hero.backpack : {};
+  b.hero.assets = isPlainObject(b.hero.assets) ? b.hero.assets : {};
+  b.relations = isPlainObject(b.relations) ? b.relations : {};
+  b.background = isPlainObject(b.background) ? b.background : { name: '【自定义开局】', description: '' };
+  return b;
+}
+
+function spliceZaowuIntoBundle(bundle, kind, payload) {
+  if (!ZAOWU_LISTS.includes(kind)) return { ok: false, reason: '未知造物类别：' + kind };
+  if (!isPlainObject(payload) || !String(payload.name || '').trim()) {
+    return { ok: false, reason: '造物条目缺少名称' };
+  }
+  const b = ensureAssembleBundle(bundle);
+  if (!b) return { ok: false, reason: '当前开局数据未初始化' };
+  const name = String(payload.name).trim();
+
+  if (kind === 'equipment') {
+    const map = zaowuEntryToStatMap([payload], 'equipment');
+    b.hero.equipment[name] = map[name];
+  } else if (kind === 'skill') {
+    const map = zaowuEntryToStatMap([payload], 'skill');
+    b.hero.skills[name] = map[name];
+  } else if (kind === 'item') {
+    const map = zaowuEntryToStatMap([payload], 'item');
+    b.hero.backpack[name] = map[name];
+  } else if (kind === 'asset') {
+    const map = zaowuEntryToStatMap([payload], 'asset');
+    b.hero.assets[name] = map[name];
+  } else if (kind === 'partner') {
+    const rel = zaowuPartnerToRelation(payload);
+    b.relations[name] = rel;
+    if (payload.cost != null) {
+      b._assembledCosts = isPlainObject(b._assembledCosts) ? b._assembledCosts : {};
+      b._assembledCosts.partner = isPlainObject(b._assembledCosts.partner) ? b._assembledCosts.partner : {};
+      b._assembledCosts.partner[name] = Number(payload.cost) || 0;
+    }
+  } else if (kind === 'background') {
+    b.background = {
+      name: name || '【自定义开局】',
+      description: String(payload.description || ''),
+    };
+  }
+
+  b.hero.customStartRule = true;
+  if (typeof recalcHero === 'function') recalcHero(b);
+  return { ok: true, bundle: b, kind, name };
+}
+
+function removeZaowuFromBundle(bundle, kind, name) {
+  const b = ensureAssembleBundle(bundle);
+  if (!b) return { ok: false, reason: '当前开局数据未初始化' };
+  const targetName = String(name || '').trim();
+  if (kind === 'equipment') delete b.hero.equipment[targetName];
+  else if (kind === 'skill') delete b.hero.skills[targetName];
+  else if (kind === 'item') delete b.hero.backpack[targetName];
+  else if (kind === 'asset') delete b.hero.assets[targetName];
+  else if (kind === 'partner') {
+    delete b.relations[targetName];
+    if (b._assembledCosts && b._assembledCosts.partner) delete b._assembledCosts.partner[targetName];
+  }
+  else if (kind === 'background') {
+    b.background = { name: '【自定义开局】', description: '' };
+  } else {
+    return { ok: false, reason: '未知造物类别：' + kind };
+  }
+  if (typeof recalcHero === 'function') recalcHero(b);
+  return { ok: true, bundle: b, kind, name: targetName };
+}
+
+function isZaowuInBundle(bundle, kind, payload) {
+  if (!bundle || !bundle.hero || !payload) return false;
+  const name = String(payload.name || '').trim();
+  if (!name) return false;
+  if (kind === 'equipment') return !!(bundle.hero.equipment && Object.prototype.hasOwnProperty.call(bundle.hero.equipment, name));
+  if (kind === 'skill') return !!(bundle.hero.skills && Object.prototype.hasOwnProperty.call(bundle.hero.skills, name));
+  if (kind === 'item') return !!(bundle.hero.backpack && Object.prototype.hasOwnProperty.call(bundle.hero.backpack, name));
+  if (kind === 'asset') return !!(bundle.hero.assets && Object.prototype.hasOwnProperty.call(bundle.hero.assets, name));
+  if (kind === 'partner') return !!(bundle.relations && Object.prototype.hasOwnProperty.call(bundle.relations, name));
+  if (kind === 'background') {
+    return !!(bundle.background && bundle.background.description && bundle.background.description === (payload.description || ''));
+  }
+  return false;
+}
+
+function calcBundleTotalCost(bundle) {
+  if (!bundle || !bundle.hero) return { baseCost: 0, itemsCost: 0, totalCost: 0, budget: 0, remaining: 0 };
+  const h = bundle.hero;
+  const baseCost = typeof calcCustomStartCost === 'function' ? calcCustomStartCost(h) : 0;
+  let itemsCost = 0;
+  [h.equipment, h.skills, h.backpack, h.assets].forEach(map => {
+    if (!isPlainObject(map)) return;
+    Object.values(map).forEach(v => {
+      if (v && Number.isFinite(Number(v.cost))) itemsCost += Number(v.cost);
+    });
+  });
+  if (isPlainObject(bundle.relations)) {
+    const partnerCosts = (bundle._assembledCosts && bundle._assembledCosts.partner) || {};
+    Object.entries(bundle.relations).forEach(([name, v]) => {
+      if (Number.isFinite(Number(partnerCosts[name]))) itemsCost += Number(partnerCosts[name]);
+      else if (v && Number.isFinite(Number(v.cost))) itemsCost += Number(v.cost);
+    });
+  }
+  const totalCost = baseCost + itemsCost;
+  const budget = Number.isFinite(Number(h.reincarnationPoints)) ? Number(h.reincarnationPoints) : 1000;
+  return { baseCost, itemsCost, totalCost, budget, remaining: budget - totalCost };
+}
+
 /* ---------- 30_ui.js ---------- */
 /* =============================================================
  * 30_ui.js · 面板（手机端优先 · 自定义开局 + 命定造物 + 分前缀世界书 + 提示词）
@@ -6957,15 +7313,16 @@ const UI = {
   root: null,
   state: {
     bundle: null,
-    tab: 'roll',
+    tab: 'edit',
     editSub: 'hero',
     zwKind: 'equipment',
     zwSearch: '',
     editingZaowuId: '',
+    assembleKind: 'equipment',
+    assembleSearch: '',
     mvuKind: 'equipment',
     mvuStatData: null,
     mvuSource: '',
-    lockedAttrs: {},
     presetSearch: '',
     renamingPreset: '',
     loreOnlySelected: false,
@@ -6989,26 +7346,29 @@ function optionList(items, selected, valueKey, labelKey) {
   }).join('');
 }
 
-function buildLevelOptionsHtml() {
+function buildLevelOptionsHtml(selectedLevel) {
   const out = [];
+  const sel = Number(selectedLevel) || 1;
   for (let lv = 1; lv <= 25; lv++) {
     const t = tierOf(lv);
-    out.push(`<option value="${lv}">Lv.${lv}（第${cnNum(t.t)}层级·${t.name}）</option>`);
+    out.push(`<option value="${lv}"${lv === sel ? ' selected' : ''}>Lv.${lv}（第${cnNum(t.t)}层级·${t.name}）</option>`);
   }
   return out.join('');
 }
 
-function buildPanelHtml() {
-  const raceOptions = optionList(RACES, 'random', 'id', 'name');
-  const regionOptions = REGIONS.map(r => `<option value="${r.id}">${esc(r.大陆)}·${esc(r.势力)}</option>`).join('');
-  const originOptions = optionList(ORIGINS, 'random', 'id', 'name');
+function buildTalentOptionsHtml(selectedTalent) {
+  const selSpec = typeof resolveTalentSpec === 'function' ? resolveTalentSpec(selectedTalent || 'cs_putong') : null;
+  const selId = selSpec ? selSpec.id : 'cs_putong';
   const csTalentOptions = (typeof CUSTOM_START_TALENT_LIST !== 'undefined' ? CUSTOM_START_TALENT_LIST : []).map(
-    t => `<option value="${esc(t.id)}"${t.id === 'cs_putong' ? ' selected' : ''}>${esc(t.name)}（${t.points}点 / 耗${t.cost}）</option>`
+    t => `<option value="${esc(t.id)}"${t.id === selId ? ' selected' : ''}>${esc(t.name)}（${t.points}点 / 耗${t.cost}）</option>`
   ).join('');
-  const talentOptions = `<optgroup label="原版自定义开局天赋">${csTalentOptions}</optgroup><optgroup label="经典建角档位">${optionList(TALENTS, 'normal', 'id', 'name')}</optgroup>`;
-  const hookOptions = optionList(HOOKS, 'random', 'id', 'title');
-  const levelOptions = buildLevelOptionsHtml();
+  const classicOptions = (typeof TALENTS !== 'undefined' ? TALENTS : []).map(
+    t => `<option value="${esc(t.id)}"${t.id === selId ? ' selected' : ''}>${esc(t.name)}（${t.min}-${t.max}点）</option>`
+  ).join('');
+  return `<optgroup label="原版自定义开局天赋">${csTalentOptions}</optgroup><optgroup label="经典建角档位">${classicOptions}</optgroup>`;
+}
 
+function buildPanelHtml() {
   return `
 <div class="do-panel" role="dialog" aria-label="命定开局生成器" hidden>
   <header class="do-head">
@@ -7017,59 +7377,127 @@ function buildPanelHtml() {
   </header>
 
   <nav class="do-tabs" role="tablist">
-    <button class="do-tab on" data-tab="roll">掷骰</button>
+    <button class="do-tab on" data-tab="edit">造物</button>
     <button class="do-tab" data-tab="sheet">面板</button>
     <button class="do-tab" data-tab="archive">开局库</button>
-    <button class="do-tab" data-tab="edit">造物</button>
     <button class="do-tab" data-tab="api">接口</button>
   </nav>
 
   <div class="do-body">
-    <section class="do-pane on" data-pane="roll">
-      <div class="do-grid">
-        <label class="do-field"><span>主角名</span>
-          <input class="do-input" data-opt="name" spellcheck="false" placeholder="留空随机或沿用当前"></label>
-        <label class="do-field"><span>种族</span>
-          <select class="do-select" data-opt="race"><option value="random">随机</option>${raceOptions}</select></label>
-        <label class="do-field"><span>地域</span>
-          <select class="do-select" data-opt="region"><option value="random">随机</option>${regionOptions}</select></label>
-        <label class="do-field"><span>出身</span>
-          <select class="do-select" data-opt="origin"><option value="random">随机</option>${originOptions}</select></label>
-        <label class="do-field"><span>天赋</span>
-          <select class="do-select" data-opt="talent">${talentOptions}</select></label>
-        <label class="do-field"><span>钩子</span>
-          <select class="do-select" data-opt="hook"><option value="random">随机</option>${hookOptions}</select></label>
-        <label class="do-field"><span>性别</span>
-          <select class="do-select" data-opt="gender">
-            <option value="any">随机</option><option value="female">女</option><option value="male">男</option>
-          </select></label>
-        <label class="do-field"><span>等级</span>
-          <select class="do-select" data-opt="level">${levelOptions}</select></label>
+    <section class="do-pane on" data-pane="edit">
+      <div class="do-subtabs" role="tablist">
+        <button class="do-subtab on" data-subtab="hero">开局拼接</button>
+        <button class="do-subtab" data-subtab="zaowu">造物库 & AI 生成</button>
       </div>
 
-      <div class="do-actions">
-        <button class="do-btn primary" data-act="generate">🎲 掷出完整开局</button>
-        <button class="do-btn" data-act="roll-profile">🎯 Roll 角色属性与设定</button>
-      </div>
-
-      <div class="do-card" data-roll-preview style="margin-top:14px"></div>
-
-      <div class="do-card do-ai-card">
-        <div class="do-cardtitle">AI 一键生成自定义开局 <span class="do-tag" data-ai-provider>跟接口同步</span></div>
-        <p class="do-hint">会带上你在「接口」页（仅限绑定卡世界书）勾选的世界书条目与每轮方案，直接生成全套主角/装备/道具/技能/开局剧情。</p>
-        <label class="do-field"><span>开局构想</span>
-          <textarea class="do-input" data-ai-idea rows="2" spellcheck="false" placeholder="例如：大渊王朝西极关落魄剑修，Lv.3，带一把祖传断剑和一只狐妖伙伴"></textarea></label>
-        <label class="do-field"><span>额外约束（可选）</span>
-          <input class="do-input" data-ai-constraints spellcheck="false" placeholder="例如：严格普通品质、开局在雨夜茶馆"></label>
+      <div class="do-subpane on" data-subpane="hero">
+        <div class="do-edit" data-edit-body>
+          <p class="do-none">初始化造物工作台中…</p>
+        </div>
         <div class="do-actions">
-          <button class="do-btn primary" data-act="ai-gen-opening">✨ AI 生成完整开局</button>
-          <button class="do-btn ghost" data-act="goto-lore">📚 选世界书</button>
+          <button class="do-btn primary" data-act="edit-apply">✓ 应用修改</button>
+          <button class="do-btn" data-act="goto-sheet">📊 查看面板</button>
+          <button class="do-btn" data-act="cs-apply-current">⚡ 回填自定义开局</button>
+          <button class="do-btn" data-act="cs-save-current">💾 存自定义开局</button>
+          <button class="do-btn ghost" data-act="edit-reset">↺ 重置空白开局</button>
+        </div>
+        <details class="do-fold">
+          <summary>✨ AI 一键生成完整开局（按已选世界书）</summary>
+          <div class="do-card do-ai-card" style="margin-top:10px">
+            <div class="do-cardtitle">AI 一键生成自定义开局 <span class="do-tag" data-ai-provider>跟接口同步</span></div>
+            <p class="do-hint">会带上你在「接口」页（仅限绑定卡世界书）勾选的世界书条目与每轮方案，生成全套设定与开局剧情后直接载入造物工作台。</p>
+            <label class="do-field"><span>开局构想</span>
+              <textarea class="do-input" data-ai-idea rows="2" spellcheck="false" placeholder="例如：大渊王朝西极关落魄剑修，Lv.3，带一把祖传断剑"></textarea></label>
+            <label class="do-field"><span>额外约束（可选）</span>
+              <input class="do-input" data-ai-constraints spellcheck="false" placeholder="例如：严格普通品质、开局在雨夜茶馆"></label>
+            <div class="do-actions">
+              <button class="do-btn primary" data-act="ai-gen-opening">✨ AI 生成完整开局</button>
+              <button class="do-btn ghost" data-act="goto-lore">📚 选世界书</button>
+            </div>
+          </div>
+        </details>
+        <details class="do-fold">
+          <summary>高级：整份 JSON 直接改</summary>
+          <textarea class="do-textarea do-json" data-edit-json spellcheck="false"></textarea>
+          <div class="do-actions"><button class="do-btn" data-act="edit-apply-json">应用 JSON</button></div>
+        </details>
+      </div>
+
+      <div class="do-subpane" data-subpane="zaowu" hidden>
+        <div class="do-card">
+          <div class="do-cardtitle">AI 造物生成（先预览，自行决定是否存入造物库） <span class="do-tag" data-ai-provider>跟接口同步</span></div>
+          <p class="do-hint">生成装备、技能、道具（物品）、资产、伙伴或剧情后，先在此查看并可微调 JSON，再决定「存入造物库」「存入并拼入开局」或「丢弃」。</p>
+          <div class="do-grid two" style="margin-top:8px">
+            <label class="do-field"><span>目标类别</span>
+              <select class="do-select" data-forge-kind>
+                <option value="equipment">装备</option>
+                <option value="skill">技能</option>
+                <option value="item">道具（物品）</option>
+                <option value="asset">资产</option>
+                <option value="partner">伙伴</option>
+                <option value="background">开局剧情</option>
+              </select></label>
+            <label class="do-field"><span>需求描述</span>
+              <input class="do-input" data-forge-idea spellcheck="false" placeholder="例如：普通品质附魔短剑，带火伤"></label>
+          </div>
+          <div class="do-actions">
+            <button class="do-btn primary" data-act="ai-forge-item">✨ AI 生成造物</button>
+            <button class="do-btn ghost" data-act="goto-lore">📚 选世界书</button>
+          </div>
+          <div data-forge-pending></div>
+        </div>
+
+        <div class="do-card">
+          <div class="do-cardtitle">自定义造物库（6 类直管 · 可直接拼入开局）</div>
+          <div class="do-pillbar" data-zw-kindbar>
+            <button class="do-pill on" data-zw-kind="equipment">装备</button>
+            <button class="do-pill" data-zw-kind="skill">技能</button>
+            <button class="do-pill" data-zw-kind="item">道具</button>
+            <button class="do-pill" data-zw-kind="asset">资产</button>
+            <button class="do-pill" data-zw-kind="partner">伙伴</button>
+            <button class="do-pill" data-zw-kind="background">剧情</button>
+          </div>
+          <input class="do-input" data-zw-search spellcheck="false" placeholder="搜索造物名称或描述" style="margin-bottom:8px">
+          <div class="do-list" data-zw-liblist><p class="do-none">读取中…</p></div>
+        </div>
+
+        <div class="do-card">
+          <div class="do-cardtitle">从 MVU 状态栏收藏 <span class="do-tag" data-mvu-status>未读取</span></div>
+          <p class="do-hint">直接读取当前聊天 MVU 状态栏（<code>stat_data</code>）中的装备、道具、技能、资产与关系伙伴，一键收藏到自定义造物库。</p>
+          <div class="do-actions" style="margin-top:8px">
+            <button class="do-btn primary" data-act="mvu-refresh">↻ 读取当前状态栏</button>
+            <button class="do-btn" data-act="mvu-collect-all">⭐ 全部收藏本类</button>
+          </div>
+          <div class="do-pillbar" data-mvu-kindbar style="margin-top:10px">
+            <button class="do-pill on" data-mvu-kind="equipment">装备</button>
+            <button class="do-pill" data-mvu-kind="item">道具</button>
+            <button class="do-pill" data-mvu-kind="skill">技能</button>
+            <button class="do-pill" data-mvu-kind="asset">资产</button>
+            <button class="do-pill" data-mvu-kind="partner">伙伴</button>
+          </div>
+          <div class="do-list" data-mvu-list><p class="do-none">点击「读取当前状态栏」获取可收藏条目。</p></div>
+        </div>
+
+        <div class="do-card">
+          <div class="do-cardtitle">命定造物 · 实时增强 <span class="do-tag" data-zw-status>检测中…</span></div>
+          <p class="do-hint" data-zw-runtime-hint>自动挂载到「自定义开局」与「MVU 状态栏」页面：提供 6 类自定义库、条目编辑、+ 修改回填、MVU 状态栏收藏与「开局模板插件」弹窗。</p>
+          <div class="do-actions">
+            <button class="do-btn primary" data-act="zw-save">💾 存为开局模板</button>
+            <button class="do-btn" data-act="zw-export">⬇ 导出模板 JSON</button>
+            <button class="do-btn" data-act="zw-import">⬆ 导入模板 JSON</button>
+            <button class="do-btn ghost" data-act="zw-refresh">↻ 刷新</button>
+          </div>
+        </div>
+
+        <div class="do-card">
+          <div class="do-cardtitle">已加载的开局模板</div>
+          <div class="do-list" data-zw-list><p class="do-none">读取中…</p></div>
         </div>
       </div>
     </section>
 
     <section class="do-pane" data-pane="sheet" hidden>
-      <div class="do-empty">还没有生成。先去「掷骰」掷一次。</div>
+      <div class="do-empty">还没有开局配置。先去「造物」进行拼接与设置。</div>
       <div class="do-sheet" hidden></div>
     </section>
 
@@ -7101,99 +7529,6 @@ function buildPanelHtml() {
           <button class="do-btn ghost" data-act="ar-refresh">↻ 刷新</button>
         </div>
         <div class="do-list" data-ar-list><p class="do-none">读取中…</p></div>
-      </div>
-    </section>
-
-    <section class="do-pane" data-pane="edit" hidden>
-      <div class="do-subtabs" role="tablist">
-        <button class="do-subtab on" data-subtab="hero">编辑当前开局</button>
-        <button class="do-subtab" data-subtab="zaowu">命定造物库（0.2.1 + MVU收藏）</button>
-      </div>
-
-      <div class="do-subpane on" data-subpane="hero">
-        <div class="do-edit" data-edit-body>
-          <p class="do-none">还没有生成。先去「掷骰」掷一次。</p>
-        </div>
-        <div class="do-actions">
-          <button class="do-btn primary" data-act="edit-apply">✓ 应用修改</button>
-          <button class="do-btn ghost" data-act="edit-reset">↺ 还原成生成结果</button>
-        </div>
-        <details class="do-fold">
-          <summary>高级：整份 JSON 直接改</summary>
-          <textarea class="do-textarea do-json" data-edit-json spellcheck="false"></textarea>
-          <div class="do-actions"><button class="do-btn" data-act="edit-apply-json">应用 JSON</button></div>
-        </details>
-      </div>
-
-      <div class="do-subpane" data-subpane="zaowu" hidden>
-        <div class="do-card">
-          <div class="do-cardtitle">命定造物 · 实时增强 <span class="do-tag" data-zw-status>检测中…</span></div>
-          <p class="do-hint" data-zw-runtime-hint>自动挂载到「自定义开局」与「MVU 状态栏」页面：提供 6 类自定义库、条目编辑、+ 修改回填、MVU 状态栏收藏与「开局模板插件」弹窗。</p>
-          <div class="do-actions">
-            <button class="do-btn primary" data-act="zw-save">💾 存为开局模板</button>
-            <button class="do-btn" data-act="zw-export">⬇ 导出模板 JSON</button>
-            <button class="do-btn" data-act="zw-import">⬆ 导入模板 JSON</button>
-            <button class="do-btn ghost" data-act="zw-refresh">↻ 刷新</button>
-          </div>
-        </div>
-
-        <div class="do-card">
-          <div class="do-cardtitle">从 MVU 状态栏收藏 <span class="do-tag" data-mvu-status>未读取</span></div>
-          <p class="do-hint">直接读取当前聊天 MVU 状态栏（<code>stat_data</code>）中的装备、道具、技能、资产与关系伙伴，一键收藏到自定义造物库。</p>
-          <div class="do-actions" style="margin-top:8px">
-            <button class="do-btn primary" data-act="mvu-refresh">↻ 读取当前状态栏</button>
-            <button class="do-btn" data-act="mvu-collect-all">⭐ 全部收藏本类</button>
-          </div>
-          <div class="do-pillbar" data-mvu-kindbar style="margin-top:10px">
-            <button class="do-pill on" data-mvu-kind="equipment">装备</button>
-            <button class="do-pill" data-mvu-kind="item">道具</button>
-            <button class="do-pill" data-mvu-kind="skill">技能</button>
-            <button class="do-pill" data-mvu-kind="asset">资产</button>
-            <button class="do-pill" data-mvu-kind="partner">伙伴</button>
-          </div>
-          <div class="do-list" data-mvu-list><p class="do-none">点击「读取当前状态栏」获取可收藏条目。</p></div>
-        </div>
-
-        <div class="do-card">
-          <div class="do-cardtitle">AI 造物生成（单件直接入库）</div>
-          <div class="do-grid two">
-            <label class="do-field"><span>目标类别</span>
-              <select class="do-select" data-forge-kind>
-                <option value="equipment">装备</option>
-                <option value="item">道具</option>
-                <option value="skill">技能</option>
-                <option value="asset">资产</option>
-                <option value="partner">伙伴</option>
-                <option value="background">开局剧情</option>
-              </select></label>
-            <label class="do-field"><span>需求描述</span>
-              <input class="do-input" data-forge-idea spellcheck="false" placeholder="例如：普通品质附魔短剑，带火伤"></label>
-          </div>
-          <div class="do-actions">
-            <button class="do-btn primary" data-act="ai-forge-item">✨ AI 生成造物</button>
-            <button class="do-btn" data-act="ai-forge-save" data-forge-save-btn disabled>➕ 存入造物库</button>
-          </div>
-          <textarea class="do-textarea do-json" data-forge-preview rows="6" spellcheck="false" placeholder="AI 生成的造物 JSON 会显示在这里，可微调后点「存入造物库」"></textarea>
-        </div>
-
-        <div class="do-card">
-          <div class="do-cardtitle">自定义库条目（6 类直管）</div>
-          <div class="do-pillbar" data-zw-kindbar>
-            <button class="do-pill on" data-zw-kind="equipment">装备</button>
-            <button class="do-pill" data-zw-kind="item">道具</button>
-            <button class="do-pill" data-zw-kind="asset">资产</button>
-            <button class="do-pill" data-zw-kind="skill">技能</button>
-            <button class="do-pill" data-zw-kind="partner">伙伴</button>
-            <button class="do-pill" data-zw-kind="background">剧情</button>
-          </div>
-          <input class="do-input" data-zw-search spellcheck="false" placeholder="搜索造物名称或描述" style="margin-bottom:8px">
-          <div class="do-list" data-zw-liblist><p class="do-none">读取中…</p></div>
-        </div>
-
-        <div class="do-card">
-          <div class="do-cardtitle">已加载的开局模板</div>
-          <div class="do-list" data-zw-list><p class="do-none">读取中…</p></div>
-        </div>
       </div>
     </section>
 
@@ -7361,6 +7696,7 @@ function confirmTwice(key, btn, confirmLabel, onConfirm) {
 }
 
 function switchTab(name) {
+  if (name === 'roll') name = 'edit';
   UI.state.tab = name;
   UI.root.querySelectorAll('.do-tab').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
   UI.root.querySelectorAll('.do-pane').forEach(p => {
@@ -7387,98 +7723,12 @@ function switchEditSub(sub) {
     p.classList.toggle('on', on);
     p.hidden = !on;
   });
+  if (sub === 'hero') renderEdit(UI.state.bundle);
   if (sub === 'zaowu') renderZaowuSubTab();
 }
 
-function setBusy(on, label) {
+function setBusy(on) {
   UI.state.busy = on;
-  const btn = UI.root && UI.root.querySelector('[data-act="generate"]');
-  if (btn) {
-    btn.disabled = on;
-    btn.textContent = on ? (label || '处理中…') : '🎲 掷出完整开局';
-  }
-}
-
-function readLockedAttrs() {
-  const locked = {};
-  const b = UI.state.bundle;
-  if (!b || !b.hero || !b.hero.attrs) return locked;
-  ATTR_KEYS.forEach(k => {
-    if (UI.state.lockedAttrs && UI.state.lockedAttrs[k]) {
-      locked[k] = Number(b.hero.attrs[k]) || 0;
-    }
-  });
-  return locked;
-}
-
-function readOptions() {
-  const opts = {};
-  UI.root.querySelectorAll('[data-opt]').forEach(el => {
-    const key = el.dataset.opt;
-    let v = el.value;
-    if (key === 'level') v = Number(v);
-    opts[key] = v;
-  });
-  opts.lockedAttrs = readLockedAttrs();
-  return opts;
-}
-
-function fillOptionsFromBundle(b) {
-  if (!b) return;
-  const set = (key, val) => {
-    const el = UI.root.querySelector(`[data-opt="${key}"]`);
-    if (el && val != null) el.value = val;
-  };
-  if (b.options) {
-    set('race', b.options.race); set('region', b.options.region); set('origin', b.options.origin);
-    set('talent', b.options.talent); set('hook', b.options.hook);
-    set('gender', b.options.gender); set('level', String(Math.min(25, Math.max(1, Number(b.options.level || (b.hero && b.hero.level)) || 1))));
-  }
-  const nameEl = UI.root.querySelector('[data-opt="name"]');
-  if (nameEl && b.hero && b.hero.name !== undefined) nameEl.value = b.hero.name || '';
-}
-
-function renderRollPreview(b) {
-  const host = UI.root && UI.root.querySelector('[data-roll-preview]');
-  if (!host) return;
-  if (!b || !b.hero) {
-    host.innerHTML = '<div class="do-cardtitle">角色属性与规则预览</div><p class="do-none">点击上方「掷出完整开局」或「Roll 角色属性与设定」开始，将严格按数值规则计算五维与资源。</p>';
-    return;
-  }
-  const h = b.hero;
-  const tier = tierOf(h.level);
-  const cap = ATTRIBUTE_CAP[tier.t] || 20;
-  const warnText = b.warnings && b.warnings.length ? `⚠ ${b.warnings.length} 条校验提示` : '✓ 符合规则';
-  const warnCls = b.warnings && b.warnings.length ? 'bad' : 'ok';
-  const sum = sumAttr(h.attrs);
-  const attrRows = ATTR_KEYS.map(k => {
-    const v = h.attrs[k] || 0;
-    const isLock = !!(UI.state.lockedAttrs && UI.state.lockedAttrs[k]);
-    return `<label class="do-roll-attr">
-      <span class="do-roll-attr-name">${k}</span>
-      <b>${v}</b>
-      <span class="do-roll-attr-lock"><input type="checkbox" data-lock-attr="${k}"${isLock ? ' checked' : ''}> 锁定</span>
-    </label>`;
-  }).join('');
-
-  const estCost = typeof calcCustomStartCost === 'function' ? calcCustomStartCost(h) : 0;
-  const rp = h.reincarnationPoints != null ? Number(h.reincarnationPoints) : 1000;
-  host.innerHTML = `
-    <div class="do-cardtitle">角色属性与规则预览 <span class="do-tag ${warnCls}">${esc(warnText)}</span></div>
-    <p class="do-hint">${esc(h.name || '未命名')} · ${esc(h.raceName)} · ${esc(h.gender === 'female' ? '女' : '男')}/${h.age}岁 · Lv.${h.level}（第${cnNum(tier.t)}层级，单项上限 ${cap}）· 天赋「${esc(h.talentLevel || (h.talent && h.talent.name) || '正常')}」 · 转生点 ${rp}（预估消耗 ${estCost}）</p>
-    <div class="do-roll-attrs">${attrRows}</div>
-    <div class="do-res" style="margin-top:8px">
-      <div><span>五维和</span><b>${sum}</b></div>
-      <div><span>HP</span><b>${h.hp}</b></div>
-      <div><span>MP</span><b>${h.mp}</b></div>
-      <div><span>SP</span><b>${h.sp}</b></div>
-    </div>
-    <div class="do-actions" style="margin-top:10px">
-      <button class="do-btn ghost" data-act="roll-attrs">🎲 按规则重掷五维</button>
-      <button class="do-btn ghost" data-act="roll-points">🎲 Roll 转生点</button>
-      <button class="do-btn ghost" data-act="cs-apply-current">⚡ 回填自定义开局</button>
-      <button class="do-btn ghost" data-act="goto-sheet">📊 查看完整面板</button>
-    </div>`;
 }
 
 function attrBars(attrs) {
@@ -7509,7 +7759,10 @@ function renderSheet(b) {
   const as = Object.entries(h.assets || {});
   const rels = Object.entries(b.relations || {});
   const mission = Object.entries(b.missions || {})[0];
-  const heroTitle = h.name ? `${h.name} · ${h.raceName}` : `${h.raceName} · ${h.origin.name}`;
+  const talentName = h.talentLevel || (h.talent && h.talent.name) || '普通';
+  const dp = Number(h.destinyPoints) || 0;
+  const rp = h.reincarnationPoints != null ? Number(h.reincarnationPoints) : 1000;
+  const heroTitle = h.name ? `${h.name} · ${h.raceName}` : `${h.raceName} · ${((h.identities && h.identities[0]) || (h.origin && h.origin.name) || '旅人')}`;
   host.innerHTML = `
     <div class="do-banner">
       <div class="do-banner-main">
@@ -7520,7 +7773,11 @@ function renderSheet(b) {
     </div>
 
     <div class="do-meta">
-      <span>${esc(b.world.时间)}</span>
+      <span>天赋「${esc(talentName)}」</span>
+      <span>·</span>
+      <span>命定点数 ${dp}</span>
+      <span>·</span>
+      <span>转生点 ${rp}</span>
       <span>·</span>
       <span>${esc(h.genderLabel || (h.gender === 'female' ? '女' : '男'))} / ${h.age}岁</span>
       <span>·</span>
@@ -7540,16 +7797,15 @@ function renderSheet(b) {
       ${eq.length ? `<ul>${eq.map(([name, e]) => itemRow(name, `${e.类型}｜${(e.标签 && e.标签[0]) || ''}｜${e.品质}`)).join('')}</ul>` : '<p class="do-none">空手。</p>'}
     </div>
     <div class="do-sec"><h4>技能</h4>
-      ${sk.length ? `<ul>${sk.map(([name, s]) => itemRow(name, `${s.类型}${s.消耗 ? '｜' + s.消耗 : ''}｜${s.品质}`)).join('')}</ul>` : '<p class="do-none">没有正经学过的技能。</p>'}
+      ${sk.length ? `<ul>${sk.map(([name, s]) => itemRow(name, `${s.类型}${s.消耗 ? '｜' + s.消耗 : ''}｜${s.品质}`)).join('')}</ul>` : '<p class="do-none">暂无技能。</p>'}
     </div>
     <div class="do-sec"><h4>行囊</h4>
       ${bp.length ? `<ul>${bp.map(([name, i]) => itemRow(name, `×${i.数量}｜${i.类型}`)).join('')}</ul>` : '<p class="do-none">空空如也。</p>'}
     </div>
     ${as.length ? `<div class="do-sec"><h4>资产</h4><ul>${as.map(([name, a]) => itemRow(name, `${a.类型 || '资产'}｜${a.位置 || ''}`)).join('')}</ul></div>` : ''}
     ${rels.length ? `<div class="do-sec"><h4>伙伴/关系</h4><ul>${rels.map(([name, p]) => itemRow(name, `${p.种族 || ''}｜Lv.${p.等级 || 1}｜好感 ${p.好感度 ?? 0}`)).join('')}</ul></div>` : ''}
-    <div class="do-sec"><h4>任务</h4>
-      ${mission ? `<p class="do-mission"><b>${esc(mission[0])}</b><span>${esc(mission[1].详情)}</span><em>${esc(mission[1].奖励)}</em></p>` : '<p class="do-none">无事一身轻。</p>'}
-    </div>
+    ${(b.background && b.background.description) ? `<div class="do-sec"><h4>开局剧情</h4><p>${esc(b.background.description)}</p></div>` : ''}
+    ${mission ? `<div class="do-sec"><h4>任务</h4><p class="do-mission"><b>${esc(mission[0])}</b><span>${esc(mission[1].详情)}</span><em>${esc(mission[1].奖励)}</em></p></div>` : ''}
     <div class="do-actions">
       <button class="do-btn primary" data-act="cs-save-current">💾 存自定义开局</button>
       <button class="do-btn" data-act="cs-apply-current">⚡ 回填界面</button>
@@ -7573,7 +7829,7 @@ function renderSheet(b) {
   `;
 }
 
-/* ---------- 编辑 ---------- */
+/* ---------- 造物编辑 & 从造物库调取自主拼接 ---------- */
 function effectText(effect) {
   return Object.entries(effect || {}).map(([k, v]) => k + ': ' + v).join('；');
 }
@@ -7608,107 +7864,254 @@ function editListRows(kind, label, obj) {
   const rows = Object.entries(obj || {}).map(([name, it]) => editRowHtml(kind, name, it)).join('');
   return `<div class="do-card">
     <div class="do-cardtitle">${esc(label)} <span class="do-tag">${Object.keys(obj || {}).length} 件</span></div>
-    <p class="do-hint">一行一件；效果写「效果名: 效果」，如「锋锐: 固定伤害 +8」。改完点底部「应用修改」。</p>
-    <div class="do-editlist" data-editlist="${kind}">${rows || '<p class="do-none">空。</p>'}</div>
-    <div class="do-actions"><button class="do-btn ghost" data-act="edit-add" data-list="${kind}">＋ 加一件</button></div>
+    <p class="do-hint">可从上方「造物库调取拼接」直接加入，或在此微调 / 手动增删（效果写「效果名: 说明」）。</p>
+    <div class="do-editlist" data-editlist="${kind}">${rows || '<p class="do-none">暂未配置，可从造物库调取或手动添加。</p>'}</div>
+    <div class="do-actions"><button class="do-btn ghost" data-act="edit-add" data-list="${kind}">＋ 手动加一件</button></div>
   </div>`;
+}
+
+async function renderAssembleSection() {
+  if (!UI.root) return;
+  const listEl = UI.root.querySelector('[data-assemble-list]');
+  if (!listEl) return;
+  const libRes = typeof zaowuListLibrary === 'function'
+    ? await zaowuListLibrary()
+    : { ok: false, reason: '造物库未就绪', library: {} };
+
+  const lib = libRes.library || {};
+  UI.root.querySelectorAll('[data-assemble-kind]').forEach(btn => {
+    const k = btn.dataset.assembleKind;
+    const cnt = (lib[k] || []).length;
+    btn.classList.toggle('on', k === UI.state.assembleKind);
+    const label = k === 'partner' ? '伙伴(可选)' : (k === 'background' ? '剧情' : ZAOWU_LABELS[k]);
+    btn.textContent = `${label}(${cnt})`;
+  });
+
+  if (!libRes.ok) {
+    listEl.innerHTML = `<p class="do-none">${esc(libRes.reason || '未读取到造物库')}；请先去「造物库 & AI 生成」生成或收藏条目。</p>`;
+    return;
+  }
+
+  const kind = UI.state.assembleKind;
+  const entries = lib[kind] || [];
+  const q = UI.state.assembleSearch.trim().toLowerCase();
+  const filtered = entries.filter(e => !q || JSON.stringify(e.payload).toLowerCase().includes(q));
+
+  if (!filtered.length) {
+    listEl.innerHTML = `<p class="do-none">${q ? '没有匹配的造物条目。' : `造物库暂无「${ZAOWU_LABELS[kind] || kind}」，可切到「造物库 & AI 生成」先用 AI 生成或从状态栏收藏。`}</p>`;
+    return;
+  }
+
+  const b = UI.state.bundle;
+  listEl.innerHTML = filtered.map(entry => {
+    const p = entry.payload || {};
+    const inOpening = typeof isZaowuInBundle === 'function' ? isZaowuInBundle(b, kind, p) : false;
+    const rar = p.rarity ? (RARITY_CN[p.rarity] || p.rarity) : '';
+    const typeLabel = kind === 'partner' ? (p.race || '') : (kind === 'asset' ? (p.类型 || '') : (p.type || ''));
+    const effStr = (kind !== 'asset' && kind !== 'partner' && kind !== 'background' && p.effect) ? effectText(p.effect) : '';
+    const desc = kind === 'partner' ? (p.backgroundInfo || p.personality || '') : (kind === 'asset' ? (p.描述 || '') : (p.description || ''));
+    return `
+      <div class="do-zw-card" data-assemble-entry="${esc(entry.id)}">
+        <div class="do-zw-head">
+          <b class="do-zw-title">${esc(p.name || '未命名')}</b>
+          <div class="do-zw-badges">
+            ${rar ? `<em class="do-badge do-badge-base">${esc(rar)}</em>` : ''}
+            ${typeLabel ? `<em class="do-badge do-badge-custom">${esc(typeLabel)}</em>` : ''}
+            ${p.cost != null ? `<em class="do-badge do-badge-dlc">${p.cost} 点</em>` : ''}
+          </div>
+        </div>
+        ${effStr ? `<div class="do-zw-meta">${esc(effStr)}</div>` : ''}
+        ${desc ? `<div class="do-zw-desc">${esc(desc)}</div>` : ''}
+        <div class="do-zw-acts">
+          <button class="do-mini ${inOpening ? 'armed' : 'primary'}" data-act="${inOpening ? 'assemble-remove' : 'assemble-add'}" data-kind="${esc(kind)}" data-id="${esc(entry.id)}" data-name="${esc(p.name || '')}">${inOpening ? '✓ 已拼入（点击移出）' : '＋ 拼入开局'}</button>
+        </div>
+      </div>`;
+  }).join('');
 }
 
 function renderEdit(b) {
   const host = UI.root.querySelector('[data-edit-body]');
   if (!host) return;
-  if (!b) { host.innerHTML = '<p class="do-none">还没有生成。先去「掷骰」掷一次或从「开局库」载入。</p>'; return; }
+  if (!b) { host.innerHTML = '<p class="do-none">还没有开局配置，正在初始化…</p>'; return; }
   const h = b.hero;
-  const mission = Object.entries(b.missions || {})[0] || ['', {}];
-  const npc = Object.entries(b.relations || {})[0] || ['', {}];
+  const talentKey = (h.talent && h.talent.id) || h.talentLevel || 'cs_putong';
+  const regionOptions = REGIONS.map(r => `<option value="${esc(r.id)}"${b.world && b.world.region && b.world.region.id === r.id ? ' selected' : ''}>${esc(r.大陆)}·${esc(r.势力)}</option>`).join('');
+  const originOptions = ORIGINS.map(o => `<option value="${esc(o.id)}">${esc(o.name)}（${esc(o.身份.join('、'))}）</option>`).join('');
+  const genderList = typeof CUSTOM_START_GENDERS !== 'undefined' ? CUSTOM_START_GENDERS : ['男', '女', '自定义'];
+  const curGenderLabel = h.genderLabel || (h.gender === 'female' ? '女' : '男');
+  const genderOptions = genderList.map(g => `<option value="${esc(g)}"${g === curGenderLabel ? ' selected' : ''}>${esc(g)}</option>`).join('')
+    + (genderList.includes(curGenderLabel) ? '' : `<option value="${esc(curGenderLabel)}" selected>${esc(curGenderLabel)}</option>`);
+  const raceDataList = `<datalist id="do-race-datalist">${RACES.map(r => `<option value="${esc(r.name)}"></option>`).join('')}</datalist>`;
 
-  const newsBlocks = Object.keys(b.news || {}).map(board => `
-    <div class="do-subblock"><b>${esc(board)}</b>
-      ${Object.keys(b.news[board]).map(field => `<label class="do-field"><span>${esc(field)}</span>
-        <textarea class="do-input" rows="2" data-news="${esc(board + '|' + field)}" spellcheck="false">${esc(b.news[board][field])}</textarea></label>`).join('')}
-    </div>`).join('');
+  const assetsEntries = Object.entries(h.assets || {});
+  const relEntries = Object.entries(b.relations || {});
 
   host.innerHTML = `
     <div class="do-card">
-      <div class="do-cardtitle">基本</div>
-      ${editInput('主角名', 'hero.name', h.name || '')}
-      ${editInput('世界·时间', 'world.时间', b.world.时间)}
-      ${editInput('世界·地点', 'world.地点', b.world.地点)}
+      <div class="do-cardtitle">基础设定 · 命定点数 · 开局天赋</div>
       <div class="do-grid two">
-        ${editInput('金钱 Z', 'hero.money', h.money, 'number')}
-        ${editInput('等级（1-25）', 'hero.level', h.level, 'number')}
+        <label class="do-field"><span>开局天赋</span>
+          <select class="do-select" data-path="hero.talent">${buildTalentOptionsHtml(talentKey)}</select></label>
+        <label class="do-field"><span>等级（1-25）</span>
+          <select class="do-select" data-path="hero.level">${buildLevelOptionsHtml(h.level)}</select></label>
       </div>
-      ${editInput('身份（、分隔）', 'hero.identities', (h.identities || []).join('、'))}
-      ${editInput('职业（、分隔）', 'hero.jobs', (h.jobs || []).join('、'))}
-      ${editInput('种族', 'hero.raceName', h.raceName)}
       <div class="do-grid two">
-        ${editInput('任务标题', 'hook.title', (b.hook && b.hook.title) || '')}
-        ${editInput('关注度', 'hook.关注度', (b.hook && b.hook.关注度) || '')}
+        ${editInput('命定点数（命运点数）', 'hero.destinyPoints', Number(h.destinyPoints) || 0, 'number')}
+        ${editInput('转生点数（开局预算）', 'hero.reincarnationPoints', h.reincarnationPoints != null ? Number(h.reincarnationPoints) : 1000, 'number')}
       </div>
-      ${editInput('任务内容', 'hook.任务', (b.hook && b.hook.任务) || '')}
-      ${editInput('异常', 'hook.异常', (b.hook && b.hook.异常) || '')}
-      ${editInput('目标', 'hook.目标', (b.hook && b.hook.目标) || '')}
+      <div class="do-budget-bar" data-edit-budget></div>
+      <div class="do-grid two">
+        <label class="do-field"><span>种族（可选或自填）</span>
+          <input class="do-input" data-path="hero.raceName" list="do-race-datalist" value="${esc(h.raceName || '人类')}" spellcheck="false">${raceDataList}</label>
+        <label class="do-field"><span>性别</span>
+          <select class="do-select" data-path="hero.genderLabel">${genderOptions}</select></label>
+      </div>
+      <div class="do-grid two">
+        ${editInput('年龄', 'hero.age', Number(h.age) || 18, 'number')}
+        ${editInput('金钱 Z', 'hero.money', Number(h.money) || 0, 'number')}
+      </div>
+      <div class="do-grid two">
+        <label class="do-field"><span>地域快捷填充</span>
+          <select class="do-select" data-region-quick><option value="">— 选择地域填入地点与货币 —</option>${regionOptions}</select></label>
+        <label class="do-field"><span>出身快捷填充</span>
+          <select class="do-select" data-origin-quick><option value="">— 选择出身填入身份与职业 —</option>${originOptions}</select></label>
+      </div>
+      ${editInput('世界·地点', 'world.地点', (b.world && b.world.地点) || '')}
+      <div class="do-grid two">
+        ${editInput('身份（、分隔）', 'hero.identities', (h.identities || []).join('、'))}
+        ${editInput('职业（、分隔）', 'hero.jobs', (h.jobs || []).join('、'))}
+      </div>
     </div>
 
     <div class="do-card">
-      <div class="do-cardtitle">五维 <span class="do-tag" data-edit-sum></span></div>
+      <div class="do-cardtitle">五维属性（自主编辑） <span class="do-tag" data-edit-sum></span></div>
       <div class="do-grid">
         ${ATTR_KEYS.map(k => editInput(k, 'hero.attrs.' + k, h.attrs[k], 'number')).join('')}
       </div>
-      <div class="do-actions" style="margin-top:8px">
-        <button class="do-btn ghost" data-act="roll-attrs">🎲 按规则重掷五维</button>
+      <div class="do-res compact" data-edit-res>
+        <div><span>HP</span><b>${h.hp}</b></div>
+        <div><span>MP</span><b>${h.mp}</b></div>
+        <div><span>SP</span><b>${h.sp}</b></div>
       </div>
-      <p class="do-hint">改完应用后按 DLC 公式重算 HP/MP/SP。</p>
+      <p class="do-hint">五维变动实时按层级公式计算 HP / MP / SP，确认无误点底部「应用修改」。</p>
     </div>
 
-    ${editListRows('equipment', '装备', h.equipment)}
-    ${editListRows('skills', '技能', h.skills)}
-    ${editListRows('backpack', '道具', h.backpack)}
+    <div class="do-card" data-assemble-box>
+      <div class="do-cardtitle">📦 从造物库调取自主拼接
+        <button type="button" class="do-mini" data-act="assemble-refresh" style="margin-left:auto">↻ 刷新库</button>
+        <button type="button" class="do-mini primary" data-act="goto-zaowu-lib">✨ 去生成 / 管库</button>
+      </div>
+      <p class="do-hint">从「造物库 & AI 生成」中存入的装备、技能、道具、资产、伙伴或剧情，在此一键拼入当前开局。</p>
+      <div class="do-pillbar" data-assemble-kindbar style="margin-top:8px">
+        <button class="do-pill on" data-assemble-kind="equipment">装备</button>
+        <button class="do-pill" data-assemble-kind="skill">技能</button>
+        <button class="do-pill" data-assemble-kind="item">道具</button>
+        <button class="do-pill" data-assemble-kind="asset">资产</button>
+        <button class="do-pill" data-assemble-kind="partner">伙伴(可选)</button>
+        <button class="do-pill" data-assemble-kind="background">剧情</button>
+      </div>
+      <input class="do-input" data-assemble-search value="${esc(UI.state.assembleSearch)}" spellcheck="false" placeholder="搜索造物库条目名称或描述">
+      <div class="do-assemble-list" data-assemble-list><p class="do-none">读取造物库中…</p></div>
+    </div>
+
+    ${editListRows('equipment', '已选装备', h.equipment)}
+    ${editListRows('skills', '已选技能', h.skills)}
+    ${editListRows('backpack', '已选道具（背包）', h.backpack)}
+
+    ${assetsEntries.length ? `
+    <div class="do-card">
+      <div class="do-cardtitle">已选资产 <span class="do-tag">${assetsEntries.length} 项</span></div>
+      ${assetsEntries.map(([name, a]) => `
+        <div class="do-partner-row">
+          <div class="do-partner-main"><b>${esc(name)}</b><span>${esc(a.类型 || '资产')} · ${esc(a.位置 || '')} · ${esc(a.描述 || '')}</span></div>
+          <div class="do-partner-acts"><button class="do-mini danger" data-act="edit-del-asset" data-name="${esc(name)}">✕ 移除</button></div>
+        </div>`).join('')}
+    </div>` : ''}
 
     <div class="do-card">
-      <div class="do-cardtitle">任务</div>
-      <div class="do-grid two">
-        ${editInput('任务名', 'mission.name', mission[0])}
-        ${editInput('状态', 'mission.状态', mission[1].状态 || '')}
-        ${editInput('关注度', 'mission.关注度', mission[1].关注度 || '')}
-        ${editInput('奖励', 'mission.奖励', mission[1].奖励 || '')}
-      </div>
-      ${editInput('进展', 'mission.进展', mission[1].进展 || '')}
-      ${editInput('详情', 'mission.详情', mission[1].详情 || '')}
-      ${editInput('目标', 'mission.目标', mission[1].目标 || '')}
+      <div class="do-cardtitle">伙伴 / 关系（可选，非必须） <span class="do-tag">${relEntries.length ? relEntries.length + ' 位' : '未添加'}</span></div>
+      ${relEntries.length ? relEntries.map(([name, npc]) => `
+        <div class="do-partner-row" data-partner-name="${esc(name)}">
+          <div class="do-partner-main">
+            <b>${esc(name)}</b>
+            <span>${esc(npc.种族 || '人类')} · Lv.${npc.等级 || 1}${npc.性格 ? ' · ' + esc(npc.性格) : ''}</span>
+          </div>
+          <div class="do-partner-acts">
+            <span class="do-lbl">好感</span>
+            <input class="do-input" type="number" data-rel-affinity="${esc(name)}" value="${Number(npc.好感度) || 0}">
+            <button class="do-mini danger" data-act="edit-del-rel" data-name="${esc(name)}">✕ 移除</button>
+          </div>
+        </div>`).join('') : '<p class="do-none">当前未添加伙伴（关系不是必须的；如需伙伴可从上方造物库「伙伴(可选)」调取）。</p>'}
     </div>
 
     <div class="do-card">
-      <div class="do-cardtitle">新闻</div>
-      ${newsBlocks}
-    </div>
-
-    <div class="do-card">
-      <div class="do-cardtitle">关系 · ${esc(npc[0] || '无')}</div>
-      <div class="do-grid two">
-        ${editInput('角色名', 'relation.name', npc[0])}
-        ${editInput('好感度', 'relation.好感度', npc[1].好感度 || 0, 'number')}
-      </div>
-      ${editInput('性格', 'relation.性格', npc[1].性格 || '')}
-      ${editInput('喜爱', 'relation.喜爱', npc[1].喜爱 || '')}
-      ${editInput('外貌', 'relation.外貌', npc[1].外貌 || '')}
-      ${editInput('着装', 'relation.着装', npc[1].着装 || '')}
-      ${editInput('心里话', 'relation.心里话', npc[1].心里话 || '')}
-      ${editInput('背景故事', 'relation.背景故事', npc[1].背景故事 || '')}
+      <div class="do-cardtitle">开局剧情背景（可选）</div>
+      <textarea class="do-input" rows="3" data-path="background.description" spellcheck="false" placeholder="留空或从上方造物库「剧情」调取，也可直接写第二人称开局文本">${esc((b.background && b.background.description) || '')}</textarea>
     </div>
   `;
 
   const json = UI.root.querySelector('[data-edit-json]');
   if (json) json.value = JSON.stringify(cleanBundle(b), null, 2);
-  updateEditSum();
+  updateEditStats();
+  renderAssembleSection();
 }
 
-function updateEditSum() {
-  const el = UI.root.querySelector('[data-edit-sum]');
-  if (!el) return;
+function updateEditStats() {
+  if (!UI.root) return;
+  const attrs = {};
   let sum = 0;
-  UI.root.querySelectorAll('[data-path^="hero.attrs."]').forEach(i => { sum += Number(i.value) || 0; });
-  el.textContent = '总和 ' + sum;
+  ATTR_KEYS.forEach(k => {
+    const inp = UI.root.querySelector(`[data-path="hero.attrs.${k}"]`);
+    const v = inp ? (Number(inp.value) || 0) : 0;
+    attrs[k] = v;
+    sum += v;
+  });
+  const lvEl = UI.root.querySelector('[data-path="hero.level"]');
+  const level = Math.max(1, Math.min(25, Number(lvEl && lvEl.value) || 1));
+  const talEl = UI.root.querySelector('[data-path="hero.talent"]');
+  const talent = typeof resolveTalentSpec === 'function' ? resolveTalentSpec((talEl && talEl.value) || 'cs_putong') : { name: '普通', points: 22, cost: 100 };
+
+  const sumEl = UI.root.querySelector('[data-edit-sum]');
+  if (sumEl) {
+    const maxPts = talent.points != null ? talent.points : talent.max;
+    sumEl.textContent = `总和 ${sum}（天赋基础 ${maxPts} + 升级 ${Math.max(0, level - 1)} + 层级 ${(tierOf(level).t - 1) * 5}）`;
+  }
+
+  const resEl = UI.root.querySelector('[data-edit-res]');
+  if (resEl && typeof calcResources === 'function') {
+    const res = calcResources(attrs, level);
+    resEl.innerHTML = `
+      <div><span>HP</span><b>${res.hp}</b></div>
+      <div><span>MP</span><b>${res.mp}</b></div>
+      <div><span>SP</span><b>${res.sp}</b></div>
+    `;
+  }
+
+  const budgetEl = UI.root.querySelector('[data-edit-budget]');
+  if (budgetEl && UI.state.bundle) {
+    const rpEl = UI.root.querySelector('[data-path="hero.reincarnationPoints"]');
+    const dpEl = UI.root.querySelector('[data-path="hero.destinyPoints"]');
+    const raceEl = UI.root.querySelector('[data-path="hero.raceName"]');
+    const idEl = UI.root.querySelector('[data-path="hero.identities"]');
+    const rp = rpEl ? (Number(rpEl.value) || 0) : (Number(UI.state.bundle.hero.reincarnationPoints) || 1000);
+    const dp = dpEl ? (Number(dpEl.value) || 0) : (Number(UI.state.bundle.hero.destinyPoints) || 0);
+    const previewHero = Object.assign({}, UI.state.bundle.hero, {
+      talent,
+      raceName: raceEl ? raceEl.value.trim() : UI.state.bundle.hero.raceName,
+      identities: idEl ? String(idEl.value).split(/[、,，]/).map(s => s.trim()).filter(Boolean) : UI.state.bundle.hero.identities,
+      reincarnationPoints: rp,
+    });
+    const fakeBundle = Object.assign({}, UI.state.bundle, { hero: previewHero });
+    const costInfo = typeof calcBundleTotalCost === 'function'
+      ? calcBundleTotalCost(fakeBundle)
+      : { baseCost: 0, itemsCost: 0, totalCost: 0, budget: rp, remaining: rp };
+    budgetEl.innerHTML = `
+      <span>命定点数：<b>${dp}</b></span>
+      <span>天赋+种族+身份耗：<b>${costInfo.baseCost}</b></span>
+      <span>造物条目耗：<b>${costInfo.itemsCost}</b></span>
+      <span>剩余转生点：<b class="${costInfo.remaining < 0 ? 'bad' : ''}">${costInfo.remaining}</b></span>
+    `;
+  }
 }
 
 function setByPath(obj, path, value) {
@@ -7740,52 +8143,37 @@ function rebuildEditList(kind, oldObj) {
   return out;
 }
 
-function applyEdit() {
-  const b = UI.state.bundle;
-  if (!b) { toast('先掷一次开局'); return; }
+function syncEditFieldsToBundle(b) {
+  if (!b || !UI.root || !UI.root.querySelector('[data-edit-body] [data-path]')) return;
   UI.root.querySelectorAll('[data-path]').forEach(el => {
     const path = el.dataset.path;
-    if (/^(mission|relation)\./.test(path)) return;
+    if (/^(mission|relation|hook)\./.test(path)) return;
+    if (path === 'hero.talent') {
+      const spec = resolveTalentSpec(el.value);
+      b.hero.talent = spec;
+      b.hero.talentLevel = spec.name;
+      b.hero.customStartRule = !!spec.isCustomStart || b.hero.customStartRule;
+      if (b.options) b.options.talent = spec.id;
+      return;
+    }
     let val = el.value;
-    if (el.type === 'number') val = Number(val) || 0;
+    if (el.type === 'number' || path === 'hero.level') val = Number(val) || 0;
+    if (path === 'hero.level') val = Math.max(1, Math.min(25, val));
+    if (path === 'hero.destinyPoints') val = Math.max(0, val);
     if (/^(hero\.identities|hero\.jobs)$/.test(path)) val = String(val).split(/[、,，]/).map(s => s.trim()).filter(Boolean);
     setByPath(b, path, val);
-  });
-
-  const mEntry = Object.entries(b.missions || {})[0];
-  if (mEntry) {
-    const q = sel => UI.root.querySelector(`[data-path="mission.${sel}"]`);
-    const next = {
-      状态: q('状态') ? q('状态').value : mEntry[1].状态,
-      关注度: q('关注度') ? q('关注度').value : mEntry[1].关注度,
-      进展: q('进展') ? q('进展').value : mEntry[1].进展,
-      详情: q('详情') ? q('详情').value : mEntry[1].详情,
-      目标: q('目标') ? q('目标').value : mEntry[1].目标,
-      奖励: q('奖励') ? q('奖励').value : mEntry[1].奖励,
-    };
-    const newName = (q('name') ? q('name').value : '').trim() || mEntry[0];
-    b.missions = { [newName]: next };
-  }
-
-  UI.root.querySelectorAll('[data-news]').forEach(el => {
-    const [board, field] = el.dataset.news.split('|');
-    if (b.news && b.news[board] && field in b.news[board]) b.news[board][field] = el.value;
-  });
-
-  const relEntry = Object.entries(b.relations || {})[0];
-  if (relEntry) {
-    const npc = relEntry[1];
-    const q = p => UI.root.querySelector(`[data-path="relation.${p}"]`);
-    if (q('好感度')) npc.好感度 = Number(q('好感度').value) || 0;
-    ['性格', '喜爱', '外貌', '着装', '心里话', '背景故事'].forEach(k => {
-      if (q(k)) npc[k] = q(k).value;
-    });
-    const newName = (q('name') ? q('name').value : '').trim() || relEntry[0];
-    if (newName !== relEntry[0]) {
-      delete b.relations[relEntry[0]];
-      b.relations[newName] = npc;
+    if (path === 'hero.genderLabel') {
+      b.hero.gender = /女|雌/.test(String(val)) ? 'female' : 'male';
     }
-  }
+    if (path === 'hero.level' && b.options) b.options.level = val;
+  });
+
+  UI.root.querySelectorAll('[data-rel-affinity]').forEach(el => {
+    const name = el.dataset.relAffinity;
+    if (b.relations && b.relations[name]) {
+      b.relations[name].好感度 = Number(el.value) || 0;
+    }
+  });
 
   b.hero.equipment = rebuildEditList('equipment', b.hero.equipment);
   b.hero.skills = rebuildEditList('skills', b.hero.skills);
@@ -7796,12 +8184,16 @@ function applyEdit() {
     if (!s.消耗) s.消耗 = '';
     if (!s.类型) s.类型 = '被动';
   });
+}
 
+function applyEdit() {
+  const b = UI.state.bundle;
+  if (!b) { toast('先在「造物」初始化开局'); return; }
+  syncEditFieldsToBundle(b);
   recalcHero(b);
   renderSheet(b);
   renderEdit(b);
-  renderRollPreview(b);
-  toast(b.warnings.length ? `已应用，有 ${b.warnings.length} 条校验提示` : '已应用修改，资源已重算', 3000);
+  toast(b.warnings.length ? `已应用，有 ${b.warnings.length} 条校验提示` : '已应用修改，属性与点数已同步', 2800);
 }
 
 function applyEditJson() {
@@ -7818,7 +8210,6 @@ function applyEditJson() {
   UI.state.bundle = next;
   renderSheet(next);
   renderEdit(next);
-  renderRollPreview(next);
   toast(next.warnings.length ? `已应用 JSON，${next.warnings.length} 条提示` : '已应用 JSON', 3000);
 }
 
@@ -8189,6 +8580,8 @@ function zaowuCardHtml(kind, entry) {
       </div>
     </div>` : '';
 
+  const inOpening = typeof isZaowuInBundle === 'function' ? isZaowuInBundle(UI.state.bundle, kind, p) : false;
+
   return `
     <div class="do-zw-card" data-zw-entry="${esc(entry.id)}">
       <div class="do-zw-head">
@@ -8202,10 +8595,48 @@ function zaowuCardHtml(kind, entry) {
       ${effStr ? `<div class="do-zw-meta">${esc(effStr)}</div>` : ''}
       ${descText ? `<div class="do-zw-desc">${esc(descText)}</div>` : ''}
       <div class="do-zw-acts">
-        <button class="do-mini primary" data-act="zw-lib-edit" data-kind="${esc(kind)}" data-id="${esc(entry.id)}">${isEditing ? '收起编辑' : '✏️ 编辑'}</button>
+        <button class="do-mini ${inOpening ? 'armed' : 'primary'}" data-act="zw-lib-splice" data-kind="${esc(kind)}" data-id="${esc(entry.id)}">${inOpening ? '✓ 已在开局（移出）' : '🧩 拼入开局'}</button>
+        <button class="do-mini" data-act="zw-lib-edit" data-kind="${esc(kind)}" data-id="${esc(entry.id)}">${isEditing ? '收起编辑' : '✏️ 编辑'}</button>
         <button class="do-mini danger" data-act="zw-lib-del" data-kind="${esc(kind)}" data-id="${esc(entry.id)}">删除</button>
       </div>
       ${editorHtml}
+    </div>`;
+}
+
+function renderForgePending() {
+  if (!UI.root) return;
+  const host = UI.root.querySelector('[data-forge-pending]');
+  if (!host) return;
+  const f = UI.state.aiForged;
+  if (!f || !f.payload) {
+    host.innerHTML = '<p class="do-none" style="margin-top:8px">点击「✨ AI 生成造物」后，会先在此预览生成结果，由你决定存入造物库、拼入开局或丢弃。</p>';
+    return;
+  }
+  const p = f.payload;
+  const rar = p.rarity ? (RARITY_CN[p.rarity] || p.rarity) : '';
+  const typeLabel = f.kind === 'partner' ? (p.race || '') : (f.kind === 'asset' ? (p.类型 || '') : (p.type || ''));
+  const effStr = (p.effect && typeof p.effect === 'object') ? effectText(p.effect) : '';
+  const desc = p.description || p.描述 || p.backgroundInfo || '';
+  const rawJson = typeof f.rawJson === 'string' ? f.rawJson : JSON.stringify(p, null, 2);
+  host.innerHTML = `
+    <div class="do-forge-pending">
+      <div class="do-zw-head">
+        <b class="do-zw-title">${esc(p.name || '未命名')}</b>
+        <div class="do-zw-badges">
+          <em class="do-badge do-badge-dlc">${esc(ZAOWU_LABELS[f.kind] || f.kind)}</em>
+          ${rar ? `<em class="do-badge do-badge-base">${esc(rar)}</em>` : ''}
+          ${typeLabel ? `<em class="do-badge do-badge-custom">${esc(typeLabel)}</em>` : ''}
+          ${p.cost != null ? `<em class="do-badge do-badge-dlc">${p.cost} 点</em>` : ''}
+        </div>
+      </div>
+      ${effStr ? `<div class="do-zw-meta" style="margin-top:4px">${esc(effStr)}</div>` : ''}
+      ${desc ? `<div class="do-zw-desc" style="margin-top:4px">${esc(desc)}</div>` : ''}
+      <textarea class="do-textarea do-json" data-forge-preview rows="6" spellcheck="false">${esc(rawJson)}</textarea>
+      <div class="do-actions" style="margin-top:8px">
+        <button class="do-mini primary" data-act="ai-forge-save">${f.saved ? '✓ 已存入（再次校验存入）' : '💾 存入造物库'}</button>
+        <button class="do-mini primary" data-act="ai-forge-save-splice">🧩 存入并拼入开局</button>
+        <button class="do-mini danger" data-act="ai-forge-discard">🗑 丢弃（不入库）</button>
+      </div>
     </div>`;
 }
 
@@ -8320,12 +8751,13 @@ async function renderZaowuSubTab() {
     : `<p class="do-none">${esc(libRes.ok ? '还没存过开局模板。' : libRes.reason)}</p>`;
 
   renderMvuSection();
+  renderForgePending();
 }
 
 function renderAll(b) {
   UI.state.bundle = b;
-  renderRollPreview(b);
   renderSheet(b);
+  renderEdit(b);
   const foot = UI.root.querySelector('[data-foot-info]');
   if (foot) {
     const binding = typeof getCardBinding === 'function' ? getCardBinding() : null;
@@ -8333,36 +8765,6 @@ function renderAll(b) {
       ? `绑定卡：${binding.effectiveCharName}`
       : '命定之诗与黄昏之歌 v4.3';
   }
-}
-
-async function doGenerate() {
-  if (UI.state.busy) return;
-  setBusy(true, '正在掷骰…');
-  const opts = readOptions();
-  const b = generateOpening(opts);
-  fillOptionsFromBundle(b);
-  renderAll(b);
-  switchTab('sheet');
-  setBusy(false);
-}
-
-function doRollProfile(mode) {
-  const opts = readOptions();
-  opts.rollPoints = mode === 'attrs_and_points';
-  opts.mode = mode === 'profile' ? 'profile' : 'attrs';
-  const cur = UI.state.bundle;
-  const next = typeof rollCharacterProfile === 'function'
-    ? rollCharacterProfile(cur, opts)
-    : generateOpening(opts);
-  fillOptionsFromBundle(next);
-  renderAll(next);
-  if (UI.state.tab === 'edit') renderEdit(next);
-  const h = next.hero;
-  const sumStr = ATTR_KEYS.map(k => k.slice(0, 1) + h.attrs[k]).join(' ');
-  const msg = mode === 'profile'
-    ? `已 Roll 角色设定与属性：${sumStr}`
-    : (opts.rollPoints ? `已 Roll 转生点（${h.reincarnationPoints}）与五维：${sumStr}` : `已按规则重掷五维：${sumStr}`);
-  toast(msg, 2800);
 }
 
 function download(name, text) {
@@ -8401,12 +8803,78 @@ async function onAction(act, el) {
   const b = UI.state.bundle;
   switch (act) {
     case 'close': closePanel(); break;
-    case 'generate': doGenerate(); break;
-    case 'roll-profile': doRollProfile('profile'); break;
-    case 'roll-attrs': doRollProfile('attrs'); break;
-    case 'roll-points': doRollProfile('attrs_and_points'); break;
     case 'goto-sheet': switchTab('sheet'); break;
     case 'goto-lore': switchTab('api'); break;
+    case 'goto-zaowu-lib': switchEditSub('zaowu'); break;
+    case 'assemble-refresh': renderAssembleSection(); break;
+    case 'assemble-add':
+    case 'assemble-remove': {
+      const kind = el && el.dataset.kind;
+      const id = el && el.dataset.id;
+      const name = el && el.dataset.name;
+      syncEditFieldsToBundle(UI.state.bundle);
+      if (act === 'assemble-remove') {
+        const res = removeZaowuFromBundle(UI.state.bundle, kind, name);
+        if (res.ok) {
+          renderAll(res.bundle);
+          toast(`已从开局移出：${name}`, 2200);
+        } else {
+          toast(res.reason, 3000);
+        }
+        break;
+      }
+      const libRes = await zaowuListLibrary();
+      const hit = ((libRes.library && libRes.library[kind]) || []).find(x => x.id === id);
+      if (!hit) { toast('造物库中找不到该条目'); break; }
+      const res = spliceZaowuIntoBundle(UI.state.bundle, kind, hit.payload);
+      if (res.ok) {
+        renderAll(res.bundle);
+        toast(`已拼入开局：${res.name}`, 2400);
+      } else {
+        toast(res.reason, 3200);
+      }
+      break;
+    }
+    case 'zw-lib-splice': {
+      const kind = el && el.dataset.kind;
+      const id = el && el.dataset.id;
+      syncEditFieldsToBundle(UI.state.bundle);
+      const libRes = await zaowuListLibrary();
+      const hit = ((libRes.library && libRes.library[kind]) || []).find(x => x.id === id);
+      if (!hit) { toast('造物库中找不到该条目'); break; }
+      const already = isZaowuInBundle(UI.state.bundle, kind, hit.payload);
+      const res = already
+        ? removeZaowuFromBundle(UI.state.bundle, kind, hit.payload.name)
+        : spliceZaowuIntoBundle(UI.state.bundle, kind, hit.payload);
+      if (res.ok) {
+        renderAll(res.bundle);
+        renderZaowuSubTab();
+        toast(already ? `已从开局移出：${hit.payload.name}` : `已拼入开局：${hit.payload.name}`, 2400);
+      } else {
+        toast(res.reason, 3200);
+      }
+      break;
+    }
+    case 'edit-del-asset': {
+      const name = el && el.dataset.name;
+      syncEditFieldsToBundle(UI.state.bundle);
+      const res = removeZaowuFromBundle(UI.state.bundle, 'asset', name);
+      if (res.ok) {
+        renderAll(res.bundle);
+        toast(`已移出资产：${name}`, 2200);
+      }
+      break;
+    }
+    case 'edit-del-rel': {
+      const name = el && el.dataset.name;
+      syncEditFieldsToBundle(UI.state.bundle);
+      const res = removeZaowuFromBundle(UI.state.bundle, 'partner', name);
+      if (res.ok) {
+        renderAll(res.bundle);
+        toast(`已移出伙伴：${name}`, 2200);
+      }
+      break;
+    }
     case 'ai-gen-opening': {
       if (getProviderInfo().id === 'none') { toast('请先在「接口」页选好酒馆主 API 或填写 OpenAI 接口'); switchTab('api'); break; }
       const idea = (UI.root.querySelector('[data-ai-idea]') && UI.root.querySelector('[data-ai-idea]').value) || '';
@@ -8436,7 +8904,7 @@ async function onAction(act, el) {
 
     /* ----- 自定义开局 start_presets 管理 ----- */
     case 'cs-save-current': {
-      if (!b) { toast('先掷一次或载入一份开局'); break; }
+      if (!b) { toast('先在「造物」配置或载入一份开局'); break; }
       const nameInput = UI.root.querySelector('[data-preset-name]');
       const customName = nameInput ? nameInput.value.trim() : '';
       const preset = bundleToStartPreset(b, { name: customName || undefined });
@@ -8718,34 +9186,60 @@ async function onAction(act, el) {
       const idea = UI.root.querySelector('[data-forge-idea]').value;
       toast('AI 正在按世界书规则造物…', 6000);
       const r = await forgeZaowuItemWithAI(kind, idea);
-      const previewEl = UI.root.querySelector('[data-forge-preview]');
-      const saveBtn = UI.root.querySelector('[data-forge-save-btn]');
       if (r.ok || r.payload) {
-        UI.state.aiForged = { kind, payload: r.payload };
-        if (previewEl) previewEl.value = JSON.stringify(r.payload, null, 2);
-        if (saveBtn) saveBtn.disabled = false;
-        toast(r.ok ? '造物生成成功，可预览后点「存入造物库」' : '已生成但部分字段需手改：' + r.reason, 4200);
+        UI.state.aiForged = {
+          kind,
+          payload: r.payload,
+          rawJson: JSON.stringify(r.payload, null, 2),
+          saved: false,
+        };
+        renderForgePending();
+        toast(r.ok ? '已生成预览，请决定存入造物库、拼入开局或丢弃' : '已生成但部分字段需手改：' + r.reason, 4200);
       } else {
         toast('生成失败：' + r.reason, 4200);
       }
       break;
     }
-    case 'ai-forge-save': {
-      const kind = UI.root.querySelector('[data-forge-kind]').value;
+    case 'ai-forge-save':
+    case 'ai-forge-save-splice': {
+      const f = UI.state.aiForged;
+      const kind = (f && f.kind) || (UI.root.querySelector('[data-forge-kind]') && UI.root.querySelector('[data-forge-kind]').value);
       const previewEl = UI.root.querySelector('[data-forge-preview]');
       if (!previewEl || !previewEl.value.trim()) { toast('先生成或填入造物 JSON'); break; }
       let payload;
       try { payload = JSON.parse(previewEl.value); }
       catch (e) { toast('JSON 格式有误：' + e.message, 3600); break; }
       const r = await zaowuAddLibraryEntry(kind, payload);
-      toast(r.ok ? (r.added ? `已存入自定义${ZAOWU_LABELS[kind]}` : r.reason) : r.reason, 3200);
+      if (!r.ok) { toast(r.reason, 3400); break; }
+      if (UI.state.aiForged) {
+        UI.state.aiForged.payload = payload;
+        UI.state.aiForged.rawJson = previewEl.value;
+        UI.state.aiForged.saved = true;
+      }
+      if (act === 'ai-forge-save-splice') {
+        const sp = spliceZaowuIntoBundle(UI.state.bundle, kind, payload);
+        if (sp.ok) {
+          renderAll(sp.bundle);
+          toast(`已存入自定义${ZAOWU_LABELS[kind]}并拼入开局：${sp.name}`, 3200);
+        } else {
+          toast(`已存入库，但拼入失败：${sp.reason}`, 3400);
+        }
+      } else {
+        toast(r.added ? `已存入自定义${ZAOWU_LABELS[kind]}` : r.reason, 3200);
+      }
       renderZaowuSubTab();
+      break;
+    }
+    case 'ai-forge-discard': {
+      UI.state.aiForged = null;
+      renderForgePending();
+      toast('已丢弃该次生成结果（未存入造物库）', 2400);
       break;
     }
 
     /* ----- 本机档案 ----- */
     case 'ar-save': {
-      if (!b) { toast('先掷一次开局'); break; }
+      if (!b) { toast('先在「造物」配置开局'); break; }
       const entry = saveToArchive(b);
       toast('已存进本机档案：' + entry.name, 3200);
       renderArchiveTab();
@@ -8789,13 +9283,11 @@ async function onAction(act, el) {
     /* ----- 编辑 ----- */
     case 'edit-apply': applyEdit(); break;
     case 'edit-reset': {
-      if (!b) { toast('先掷一次开局'); break; }
-      const fresh = b._sourcePreset
+      const fresh = (b && b._sourcePreset)
         ? startPresetToBundle(b._sourcePreset)
-        : generateOpening(Object.assign({}, b.options, { seed: b.seed }));
+        : createBlankOpening({ talent: 'cs_putong' });
       renderAll(fresh);
-      renderEdit(fresh);
-      toast('已还原成初始结果', 2800);
+      toast((b && b._sourcePreset) ? '已还原成预设初始结果' : '已重置为空白自定义开局', 2800);
       break;
     }
     case 'edit-add': {
@@ -8978,14 +9470,14 @@ function openPanel(tab) {
   UI.els.backdrop.hidden = false;
   UI.els.panel.hidden = false;
   document.body.classList.add('do-open-body');
-  if (tab) switchTab(tab);
   if (!UI.state.bundle) {
-    const b = generateOpening({ talent: 'cs_putong' });
-    fillOptionsFromBundle(b);
+    const b = createBlankOpening({ talent: 'cs_putong' });
     renderAll(b);
   } else {
-    renderRollPreview(UI.state.bundle);
+    renderEdit(UI.state.bundle);
+    renderSheet(UI.state.bundle);
   }
+  switchTab(tab || UI.state.tab || 'edit');
 }
 
 function closePanel() {
@@ -9071,6 +9563,12 @@ function mountUI() {
       renderZaowuSubTab();
       return;
     }
+    const assembleKindEl = ev.target.closest('[data-assemble-kind]');
+    if (assembleKindEl) {
+      UI.state.assembleKind = assembleKindEl.dataset.assembleKind;
+      renderAssembleSection();
+      return;
+    }
     const mvuKindEl = ev.target.closest('[data-mvu-kind]');
     if (mvuKindEl) {
       UI.state.mvuKind = mvuKindEl.dataset.mvuKind;
@@ -9080,7 +9578,16 @@ function mountUI() {
   });
 
   holder.addEventListener('input', ev => {
-    if (ev.target.matches('[data-path^="hero.attrs."]')) updateEditSum();
+    if (ev.target.matches('[data-path^="hero.attrs."], [data-path="hero.destinyPoints"], [data-path="hero.reincarnationPoints"], [data-path="hero.raceName"], [data-path="hero.identities"]')) {
+      updateEditStats();
+    }
+    if (ev.target.matches('[data-forge-preview]') && UI.state.aiForged) {
+      UI.state.aiForged.rawJson = ev.target.value;
+    }
+    if (ev.target.matches('[data-assemble-search]')) {
+      UI.state.assembleSearch = ev.target.value;
+      renderAssembleSection();
+    }
     if (ev.target.matches('[data-lore-search]')) renderLoreEntries();
     if (ev.target.matches('[data-preset-search]')) {
       UI.state.presetSearch = ev.target.value;
@@ -9093,16 +9600,48 @@ function mountUI() {
   });
 
   holder.addEventListener('change', async ev => {
+    if (ev.target.matches('[data-path="hero.talent"], [data-path="hero.level"]')) {
+      updateEditStats();
+      return;
+    }
+    if (ev.target.matches('[data-region-quick]')) {
+      const reg = REGIONS.find(r => r.id === ev.target.value);
+      if (reg && UI.state.bundle) {
+        const city = reg.城市[0] || '';
+        const spot = reg.场所[0] || '';
+        const place = `${reg.大陆}-${reg.方位}-${reg.势力}-${city}-${spot}`;
+        UI.state.bundle.world.region = reg;
+        UI.state.bundle.world.city = city;
+        UI.state.bundle.world.spot = spot;
+        UI.state.bundle.world.地点 = place;
+        UI.state.bundle.hero.currency = currencyOf(reg);
+        const locInp = UI.root.querySelector('[data-path="world.地点"]');
+        if (locInp) locInp.value = place;
+        toast(`已填入地域「${reg.势力}」与货币「${reg.货币}」`, 2200);
+      }
+      return;
+    }
+    if (ev.target.matches('[data-origin-quick]')) {
+      const ori = ORIGINS.find(o => o.id === ev.target.value);
+      if (ori && UI.state.bundle) {
+        const city = (UI.state.bundle.world && UI.state.bundle.world.city) || '灰石镇';
+        const ids = (ori.身份 || []).map(s => s.replace(/\{city\}/g, city));
+        const jobs = (ori.职业 || []).slice();
+        const idInp = UI.root.querySelector('[data-path="hero.identities"]');
+        const jobInp = UI.root.querySelector('[data-path="hero.jobs"]');
+        if (idInp) idInp.value = ids.join('、');
+        if (jobInp) jobInp.value = jobs.join('、');
+        updateEditStats();
+        toast(`已填入出身「${ori.name}」的身份与职业`, 2200);
+      }
+      return;
+    }
     if (ev.target.matches('[data-lore-bind-char]')) {
       const selEl = ev.target;
       const key = selEl.value;
       const text = selEl.options[selEl.selectedIndex] ? selEl.options[selEl.selectedIndex].textContent.split('·')[0].trim() : '';
       if (typeof bindCard === 'function') bindCard(key, key ? text : '');
       await renderLoreTab();
-      return;
-    }
-    if (ev.target.matches('[data-lock-attr]')) {
-      UI.state.lockedAttrs[ev.target.dataset.lockAttr] = !!ev.target.checked;
       return;
     }
     if (ev.target.matches('[data-lore-book]')) {
@@ -9285,6 +9824,7 @@ const DestinyOpening = {
   /* 生成与按规则 Roll 属性/设定 */
   generate,
   generateSync: generateOpening,
+  createBlankOpening,
   rollCharacterProfile,
   rollReincarnationPoints,
   calcCustomStartCost,
@@ -9413,6 +9953,12 @@ const DestinyOpening = {
       pick: pickZaowuLibrary,
       fingerprint: payloadFingerprint,
       equals: payloadEquals,
+    },
+    assemble: {
+      splice: spliceZaowuIntoBundle,
+      remove: removeZaowuFromBundle,
+      has: isZaowuInBundle,
+      calcCost: calcBundleTotalCost,
     },
     runtime: {
       start: startZaowuRuntime,
