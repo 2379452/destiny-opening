@@ -1,10 +1,10 @@
-# 🜁 命定开局生成器 Destiny Opening Forge v2.0.0
+# 🜁 命定开局生成器 Destiny Opening Forge v2.1.0
 
-面向《命定之诗与黄昏之歌 v4.3》的**全能开局工作台（手机端优先设计）**：
-- **接入命定「自定义开局」**：直接读写角色卡 `start_presets`，统一管理之前的历史开局与新开局，并与自定义开局界面实时抓拍 / 一键回填。
-- **完整移植「命定造物 0.2.1」**：内置 6 类自定义库视图、+ 修改回填、原费用保留、模板导入/冲突/重新加载/解除弹窗，与生成器无缝一体。
-- **分世界书 × 条目前缀自动分类勾选**：实时读取酒馆全部世界书（DLC 排前），按 `[世界设定]` / `[种族]` / `[势力]` 等前缀自动折叠分组；支持**保存每轮世界书自定义选择方案**与历史轮次快照。
-- **内置 4 套场景提示词 + 双模型通道**：支持酒馆主 API（`generateRaw`，免填 Key）或 OpenAI 兼容接口，用于润色开场白、AI 一键生成完整自定义开局、AI 单件造物。
+面向《命定之诗与黄昏之歌 v4.3》的**全能开局工作台（手机端优先设计 · 深度结合原版自定义开局脚本）**：
+- **接入命定「自定义开局 1.2.5」**：直接读写角色卡 `start_presets`，支持 5 档原版天赋（平庸 20 / 普通 22 / 出众 25 / 卓越 28 / 天纵奇才 30）、Lv.1~25 全层级守恒公式、Pinia watcher 安全回填、按规则 Roll 角色属性与转生点；不再冗余存储开场白与 3 选项。
+- **命定造物增强 + 自定义库手机优化 + MVU 状态栏收藏**：内置 6 类全宽多行卡片、手机端内联编辑、+ 修改回填、弹窗编辑与一键从 MVU 状态栏（`stat_data`）收藏装备 / 道具 / 技能 / 资产 / 伙伴。
+- **绑定角色卡限制 + 分世界书 × 条目前缀自动分类勾选**：严格限制仅勾选当前绑定角色卡所绑定的世界书；按 DLC 优先排序与前缀自动折叠分组；支持**保存每轮世界书自定义选择方案**与轮次历史快照。
+- **内置 3 套场景提示词 + 双模型通道**：支持酒馆主 API（`generateRaw`，免填 Key）或 OpenAI 兼容接口。
 
 ---
 
@@ -16,7 +16,7 @@
 2. 粘贴本仓库的 GitHub 链接并确认安装。
 3. 刷新页面 → 点魔法棒（扩展菜单）→ **命定开局**（或在「自定义开局」页面顶部直接点 **开局生成器**）。
 
-> **重要提醒**：v2.0.0 已完整移植「命定造物 0.2.1」全部功能并会在启动时自动接管旧挂载；安装本扩展后，请在**酒馆助手 → 脚本库**中关闭旧版独立「命定造物」脚本，避免重复加载。
+> **重要提醒**：v2.1.0 已完整内置自定义开局增强与 MVU 状态栏收藏；安装本扩展后，建议在**酒馆助手 → 脚本库**中关闭旧版独立「命定造物」副本，避免重复加载。
 
 ### 方式 B：手动脚本 / 本地试玩
 - 酒馆助手脚本：导入同目录 `命定开局生成器.json` 并启用。
@@ -42,11 +42,12 @@
 
 ## 三、主要 API（`window.DestinyOpening`）
 
+- `DestinyOpening.rollCharacterProfile` / `rollReincarnationPoints` / `calcCustomStartCost` / `resolveTalentSpec`：严格对齐原版自定义开局与 DLC 公式 Roll 属性、设定与转生点
 - `DestinyOpening.presets`：`list / get / save / rename / duplicate / remove / fromBundle / toBundle / capture / applyToUI / exportJson / importJson`
-- `DestinyOpening.zaowu`：在原有模板 API 基础上新增 `library.{list, add, remove, update, merge, match, pick}` 与 `runtime.{start, stop, status, activeEnhancer}`
-- `DestinyOpening.lore`：`list / info / text / toggleEntry / setGroupSelection / recommend / parsePrefix / profiles.{list, save, load, remove} / rounds.{list, record, load, remove, clear}`
+- `DestinyOpening.zaowu`：在原有模板 API 基础上新增 `library.{list, add, remove, update, merge, match, pick}`、`mvu.{statData, list, collect, collectCategory, isCollected}` 与 `runtime.{start, stop, status, activeEnhancer}`
+- `DestinyOpening.lore`：`list / info / text / toggleEntry / setGroupSelection / recommend / parsePrefix / binding.{get, bind, unbind, listChars} / profiles.{list, save, load, remove} / rounds.{list, record, load, remove, clear}`
 - `DestinyOpening.prompts`：`list / get / render / setOverride / reset`
-- `DestinyOpening.ai`：`polishOpening / generateFullOpening / forgeItem / generatePartner`
+- `DestinyOpening.ai`：`generateFullOpening / forgeItem / generatePartner`
 
 ---
 

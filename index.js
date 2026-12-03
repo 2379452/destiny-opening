@@ -1,5 +1,5 @@
 /* =============================================================
- * 命定开局生成器 / Destiny Opening Forge v2.0.0
+ * 命定开局生成器 / Destiny Opening Forge v2.1.0
  * 世界观：命定之诗与黄昏之歌 v4.3（复兴纪元 488 · 阿斯塔利亚）
  *
  * 扩展用法：整个文件夹放进
@@ -21,7 +21,7 @@
  * 《核心数值总表》《品质效果限定规则》《经济价格指南》
  * ============================================================= */
 
-const VERSION = '2.0.0';
+const VERSION = '2.1.0';
 
 const ERA = { name: '复兴纪元', year: 488 };
 
@@ -48,9 +48,49 @@ const TALENTS = [
   { id: 'gifted', name: '异禀', min: 21, max: 25, note: '一域之才，血脉或天赋压着一头' },
 ];
 
-/* 原生自定义开局天赋名映射（含历史预设中的「天纵奇才」等） */
+/* 原生自定义开局 1.2.5 天赋档位（basePoints 总和 + 转生点消耗） */
+const CUSTOM_START_TALENT_LIST = [
+  { id: 'cs_pingyong', name: '平庸', points: 20, cost: 1, isCustomStart: true, note: '20点基础属性 · 消耗 1 转生点' },
+  { id: 'cs_putong', name: '普通', points: 22, cost: 100, isCustomStart: true, note: '22点基础属性 · 消耗 100 转生点' },
+  { id: 'cs_chuzhong', name: '出众', points: 25, cost: 200, isCustomStart: true, note: '25点基础属性 · 消耗 200 转生点' },
+  { id: 'cs_zhuoyue', name: '卓越', points: 28, cost: 300, isCustomStart: true, note: '28点基础属性 · 消耗 300 转生点' },
+  { id: 'cs_tianzong', name: '天纵奇才', points: 30, cost: 114514, isCustomStart: true, note: '30点基础属性 · 消耗 114514 转生点' },
+];
+
+const CUSTOM_START_GENDERS = ['男', '女', '雌性', '雄性', '扶他', '男娘', '假小子', '自定义'];
+
+const CUSTOM_START_RACE_COSTS = {
+  半身人: -10, 不死生物: -10, 构装体: -10, 人类: 0, 兽族: 0,
+  矮人: 10, 魔物: 10, 羽民: 10, 亡灵种族: 10, 人鱼: 15,
+  史莱姆: 20, 异域生物: 20, 人造生物: 20, 魔族: 20, 黑暗精灵: 20,
+  花灵: 20, 诗灵: 20, 妖精: 20, 巨人: 30, 翼民: 40,
+  龙裔: 40, 北境龙裔: 40, 东方龙裔: 40, 血族: 50, 木精灵: 50,
+  精灵: 50, 高精灵: 60, 龙族: 80, 半人马: 20, 蛇女: 20, 自定义: 80,
+};
+
+const CUSTOM_START_IDENTITY_COSTS = {
+  沦为奴隶: -40, 畜生: -40, 宠物: -30, 奴隶学院产品: -30,
+  多色不祥的幸存者: -20, 妓女: -20, 流浪者: -10, 角斗士: -10, 外族侍从: -10,
+  非贵族平民: 0, 游荡亡灵: 0, 野生魔物: 0, 社群魔物: 0, 农民: 0, 猎人: 0, 草药师: 0,
+  中产阶级: 20, C级冒险者: 20, 魔法学徒: 20, 自由佣兵: 20, 自由工匠: 20, 商会商人: 20, 暗影刺客: 20, 学者: 20,
+  正阶法师: 30, 正式炼金师: 30, 正式锻造师: 30, 教会神官: 30,
+  店主: 50, B级冒险者: 50, 上阶法师: 50, 贸易船长: 50, 政府官员: 50,
+  低级世袭贵族: 80, A级冒险者: 80, 候补圣女: 80, 魔法协会导师: 80,
+  异世勇者: 100, 圣选勇者: 100, 魔王: 200, 自定义: 80,
+};
+
+/* 原生自定义开局天赋名映射（兼容 1.2.5 五档 + 旧预设别名） */
 const CUSTOM_START_TALENTS = {
-  弱小: 'weak', 平凡: 'plain', 正常: 'normal', 优良: 'good', 异禀: 'gifted', 天纵奇才: 'gifted',
+  平庸: 'cs_pingyong',
+  普通: 'cs_putong',
+  出众: 'cs_chuzhong',
+  卓越: 'cs_zhuoyue',
+  天纵奇才: 'cs_tianzong',
+  弱小: 'weak',
+  平凡: 'plain',
+  正常: 'normal',
+  优良: 'good',
+  异禀: 'gifted',
 };
 
 /* 种族：bias 只影响 B 点分配倾向，不越 0-6 ---------------------- */
@@ -755,51 +795,13 @@ const ZAOWU_SCHEMA_HINTS = {
 
 const BUILTIN_PROMPTS = [
   {
-    id: 'opening_polish',
-    name: '开场白润色',
-    desc: '根据已定事实与勾选的世界书原文，将本地拼装草稿润色为沉浸式 4 段开场白（禁止泄露数值面板）。',
-    system: [
-      '你是《命定之诗与黄昏之歌》世界观（阿斯塔利亚大陆，复兴纪元488年）的开场白撰写者。',
-      '写作铁律：',
-      '1. 第二人称“你”，只描写场景、感官、人物动作与已发生在你身边的事；不替玩家做决定，不推进玩家未声明的行动。',
-      '2. 正文严禁出现等级、经验、属性数值、技能面板、HP/MP/SP 等游戏化字样，也不许罗列“选项”。',
-      '3. 数值与身份以给定素材为唯一事实，不得改写种族、层级、地点、任务目标，不得新增高阶人物或天降好处。',
-      '4. 语言克制、具体，多用可观察的细节（气味、声音、手上的茧、别人避开的目光），少用形容词堆砌。',
-      '5. 篇幅 480-650 字，分 4 段。',
-      '6. 若提供了「指定世界书条目」，人物、地名、称谓与力量体系一律以条目为准；不得引入条目之外的新专有名词。',
-    ].join('\n'),
-    user: [
-      '【已定事实】',
-      '规则源：{{rulesText}}',
-      '时间：{{time}}',
-      '地点：{{place}}',
-      '种族/身份：{{identityLine}}',
-      '生命层级：{{tierLine}}',
-      '属性：{{attrsLine}}',
-      '资源：{{resLine}}',
-      '随身：{{gearLine}}',
-      '钱袋：{{moneyLine}}',
-      '关系：{{relationsLine}}',
-      '',
-      '【开局钩子】',
-      '任务：{{hookTask}}',
-      '异常：{{hookAnomaly}}',
-      '目标：{{hookGoal}}',
-      '{{loreBlock}}',
-      '【参考草稿（可改写，但事实不能动）】',
-      '{{draftOpening}}',
-      '',
-      '请写出正式开场白。',
-    ].join('\n'),
-  },
-  {
     id: 'opening_full',
     name: 'AI 一键完整开局',
-    desc: '根据一句话构想与勾选的世界书原文，直接生成结构化的命定自定义开局预设（含主角、装备、道具、资产、技能、伙伴、开局剧情）。',
+    desc: '根据一句话构想与勾选的世界书原文，直接生成结构化的命定自定义开局预设（含主角、装备、道具、资产、技能、伙伴、开局剧情，不含行动选项）。',
     system: [
       '你是《命定之诗与黄昏之歌》的开局构建师。',
       '请严格遵守用户提供的世界书原文中的数值上限、品质效果限定、生命层级、种族与势力设定。',
-      '输出要求：只能输出一个合法的 JSON 对象（不要加额外解释文字），字段结构如下：',
+      '输出要求：只能输出一个合法的 JSON 对象（不要加额外解释文字，不要输出行动选项），字段结构如下：',
       '{',
       '  "name": "预设名称",',
       '  "character": {',
@@ -815,8 +817,7 @@ const BUILTIN_PROMPTS = [
       '  "assets": [ /* 可为空数组 */ ],',
       '  "skills": [ /* 符合命定造物 skill 格式，含 consume */ ],',
       '  "partners": [ /* 可为空数组，若有则符合命定造物 partner 格式 */ ],',
-      '  "background": { "name": "【自定义开局】", "description": "开局背景文本", "requiredLocation": "" },',
-      '  "openingText": "4段式第二人称开场白，严禁出现Lv/HP/MP/SP等游戏数值字样"',
+      '  "background": { "name": "【自定义开局】", "description": "第二人称开局剧情背景（禁止出现Lv/HP/MP/SP字样与行动选项）", "requiredLocation": "" }',
       '}',
     ].join('\n'),
     user: [
@@ -1007,58 +1008,141 @@ function tierOf(level) {
 }
 
 /* ---------- 1. 属性：B 点守恒分配 ---------- */
-function rollAttrs(rng, talent, raceBias, level) {
-  const target = rng.int(talent.min, talent.max);
-  const attrs = { 力量: 0, 敏捷: 0, 体质: 0, 智力: 0, 精神: 0 };
-  const bias = raceBias || {};
-  let guard = 0;
-  while (sumAttr(attrs) < target && guard++ < 200) {
-    const open = ATTR_KEYS.filter(k => attrs[k] < 6);
-    if (!open.length) break;
-    const k = rng.weighted(open, key => (1 + (bias[key] || 0) * 1.4) * (1.15 - 0.5 * (attrs[key] / 6)));
-    attrs[k] += 1;
-  }
-  // 体质保底 2：从最高的那项挪一点过来
-  const floor = talent.id === 'weak' ? 1 : 2;
-  while (attrs.体质 < floor) {
-    const donor = ATTR_KEYS.filter(k => k !== '体质' && attrs[k] > 0).sort((x, y) => attrs[y] - attrs[x])[0];
-    if (!donor) break;
-    attrs[donor] -= 1;
-    attrs.体质 += 1;
-  }
-  // 非弱小天赋：其余各项保底 1，避免出现“力量 0”的残废面板
-  const zeroFloor = talent.id === 'weak' ? 0 : 1;
-  for (let round = 0; round < 20; round++) {
-    const low = ATTR_KEYS.filter(k => attrs[k] < zeroFloor);
-    if (!low.length) break;
-    const k = low[0];
-    const donor = ATTR_KEYS.filter(x => attrs[x] > Math.max(zeroFloor, 1)).sort((a, b) => attrs[b] - attrs[a])[0];
-    if (!donor) break;
-    attrs[donor] -= 1;
-    attrs[k] += 1;
-  }
-  // 削峰填谷：最大最小差超过 3 就挪一点，保留种族倾向但不出怪物面板
-  if (talent.id !== 'weak') {
-    for (let round = 0; round < 12; round++) {
-      const sorted = ATTR_KEYS.slice().sort((a, b) => attrs[b] - attrs[a]);
-      const hi = sorted[0], lo = sorted[sorted.length - 1];
-      if (attrs[hi] - attrs[lo] <= 3) break;
-      attrs[hi] -= 1;
-      attrs[lo] += 1;
+function resolveTalentSpec(talentIdOrName) {
+  const key = String(talentIdOrName || '').trim();
+  if (typeof CUSTOM_START_TALENT_LIST !== 'undefined') {
+    const csHit = CUSTOM_START_TALENT_LIST.find(t => t.id === key || t.name === key);
+    if (csHit) {
+      return {
+        id: csHit.id,
+        name: csHit.name,
+        min: csHit.points,
+        max: csHit.points,
+        points: csHit.points,
+        cost: csHit.cost,
+        isCustomStart: true,
+        note: csHit.note,
+      };
     }
   }
-  // 层级固定 + 等级额外：开局默认 T1/Lv1，两者都是 0
+  const legacyHit = TALENTS.find(t => t.id === key || t.name === key);
+  if (legacyHit) return legacyHit;
+  return TALENTS[2]; // 默认 正常
+}
+
+function rollReincarnationPoints(rng) {
+  const r = rng ? rng.next() : Math.random();
+  return Math.min(10000, Math.floor(1000 + 9001 * Math.pow(r, 3)));
+}
+
+function calcCustomStartCost(hero) {
+  if (!hero) return 0;
+  const raceName = hero.raceName || (hero.race && hero.race.name) || '人类';
+  const raceBase = raceName.includes('-') ? raceName.split('-')[0] : raceName;
+  const raceCost = (typeof CUSTOM_START_RACE_COSTS !== 'undefined' && (CUSTOM_START_RACE_COSTS[raceName] ?? CUSTOM_START_RACE_COSTS[raceBase])) || 0;
+  const idList = Array.isArray(hero.identities) ? hero.identities : [];
+  const firstId = idList[0] || '';
+  const idCost = (typeof CUSTOM_START_IDENTITY_COSTS !== 'undefined' && CUSTOM_START_IDENTITY_COSTS[firstId]) || 0;
+  const tCost = hero.talent && Number.isFinite(Number(hero.talent.cost)) ? Number(hero.talent.cost) : 0;
+  return raceCost + idCost + tCost;
+}
+
+function rollAttrsWithRules(rng, talent, raceBias, level, lockedAttrs) {
   const tier = tierOf(level);
-  const extra = Math.max(0, level - 1);
-  const alloc = { 力量: 0, 敏捷: 0, 体质: 0, 智力: 0, 精神: 0 };
-  for (let i = 0; i < extra; i++) {
-    const open = ATTR_KEYS.filter(k => attrs[k] + alloc[k] < (ATTRIBUTE_CAP[tier.t] || 20));
+  const tierBonus = tier.t - 1;
+  const isCustomStartRule = !!(talent && talent.isCustomStart);
+  const cap = isCustomStartRule ? (6 + tierBonus + Math.max(0, (Number(level) || 1) - 1)) : (ATTRIBUTE_CAP[tier.t] || 20);
+  const extra = Math.max(0, (Number(level) || 1) - 1);
+  const bias = raceBias || {};
+  const locked = lockedAttrs && typeof lockedAttrs === 'object' ? lockedAttrs : {};
+  const lockedKeys = ATTR_KEYS.filter(k => locked[k] !== undefined && locked[k] !== null && locked[k] !== '' && Number.isFinite(Number(locked[k])));
+  const unlockedKeys = ATTR_KEYS.filter(k => !lockedKeys.includes(k));
+
+  const target = talent.isCustomStart
+    ? Number(talent.points != null ? talent.points : talent.max)
+    : rng.int(talent.min, talent.max);
+  const base = {};
+  const alloc = {};
+  ATTR_KEYS.forEach(k => { base[k] = 0; alloc[k] = 0; });
+
+  // 先安放已锁定的属性，严格限制在 [tierBonus, cap]
+  lockedKeys.forEach(k => {
+    const wanted = Math.max(tierBonus, Math.min(cap, Math.round(Number(locked[k]))));
+    const rem = Math.max(0, wanted - tierBonus);
+    base[k] = Math.min(6, rem);
+    alloc[k] = Math.max(0, rem - base[k]);
+  });
+
+  // 平衡已锁属性的 base 与 alloc，避免提前透支 base 预算
+  let lockedBaseSum = lockedKeys.reduce((s, k) => s + base[k], 0);
+  let lockedAllocSum = lockedKeys.reduce((s, k) => s + alloc[k], 0);
+  if (lockedBaseSum > target && unlockedKeys.length > 0) {
+    for (const k of lockedKeys) {
+      while (lockedBaseSum > target && base[k] > 0 && lockedAllocSum < extra) {
+        base[k] -= 1;
+        alloc[k] += 1;
+        lockedBaseSum -= 1;
+        lockedAllocSum += 1;
+      }
+    }
+  }
+
+  // 为未锁定属性按天赋预算与种族倾向分配 B 点（每项 0..6）
+  const remainB = Math.max(0, target - lockedBaseSum);
+  let guard = 0;
+  while (sumAttr(base) - lockedBaseSum < remainB && guard++ < 250) {
+    const open = unlockedKeys.filter(k => base[k] < 6);
+    if (!open.length) break;
+    const k = rng.weighted(open, key => (1 + (bias[key] || 0) * 1.4) * (1.15 - 0.5 * (base[key] / 6)));
+    base[k] += 1;
+  }
+
+  // 体质与非弱小保底（仅调整未锁定属性，自定义 30 点时自然全满）
+  const floorCon = talent.id === 'weak' ? 1 : 2;
+  if (unlockedKeys.includes('体质')) {
+    while (base.体质 < floorCon) {
+      const donor = unlockedKeys.filter(k => k !== '体质' && base[k] > 0).sort((x, y) => base[y] - base[x])[0];
+      if (!donor) break;
+      base[donor] -= 1;
+      base.体质 += 1;
+    }
+  }
+  const zeroFloor = talent.id === 'weak' ? 0 : 1;
+  for (let round = 0; round < 20; round++) {
+    const low = unlockedKeys.filter(k => base[k] < zeroFloor);
+    if (!low.length) break;
+    const k = low[0];
+    const donor = unlockedKeys.filter(x => base[x] > Math.max(zeroFloor, 1)).sort((a, b) => base[b] - base[a])[0];
+    if (!donor) break;
+    base[donor] -= 1;
+    base[k] += 1;
+  }
+  if (talent.id !== 'weak' && unlockedKeys.length >= 2) {
+    for (let round = 0; round < 12; round++) {
+      const sorted = unlockedKeys.slice().sort((a, b) => base[b] - base[a]);
+      const hi = sorted[0], lo = sorted[sorted.length - 1];
+      if (base[hi] - base[lo] <= 3) break;
+      base[hi] -= 1;
+      base[lo] += 1;
+    }
+  }
+
+  // 等级升级点 D = level - 1
+  const remainExtra = Math.max(0, extra - lockedAllocSum);
+  for (let i = 0; i < remainExtra; i++) {
+    const pool = unlockedKeys.length ? unlockedKeys : ATTR_KEYS;
+    const open = pool.filter(k => base[k] + tierBonus + alloc[k] < cap);
     if (!open.length) break;
     alloc[rng.pick(open)] += 1;
   }
+
   const final = {};
-  ATTR_KEYS.forEach(k => { final[k] = attrs[k] + (tier.t - 1) + alloc[k]; });
-  return { base: attrs, alloc, attrs: final };
+  ATTR_KEYS.forEach(k => { final[k] = Math.min(cap, base[k] + tierBonus + alloc[k]); });
+  return { base, alloc, attrs: final };
+}
+
+function rollAttrs(rng, talent, raceBias, level) {
+  return rollAttrsWithRules(rng, talent, raceBias, level);
 }
 
 const ATTRIBUTE_CAP = { 1: 8, 2: 10, 3: 12, 4: 14, 5: 16, 6: 18, 7: 20 };
@@ -1304,7 +1388,7 @@ function buildNews(rng, region, city, place, raceName) {
   return out;
 }
 
-/* ---------- 6. 开场白 ---------- */
+/* ---------- 6. 背景剧情摘要（无行动选项） ---------- */
 function hourWord(h) {
   if (h < 5) return '深夜';
   if (h < 9) return '清晨';
@@ -1316,7 +1400,7 @@ function hourWord(h) {
   return '深夜';
 }
 
-function buildOpening(rng, b) {
+function buildBackgroundText(rng, b) {
   const { region, city, spot, hero, hook, when } = b;
   const weather = rng.pick(region.天气);
   const smell = rng.pick(region.气味);
@@ -1341,12 +1425,7 @@ function buildOpening(rng, b) {
     `你感到${landmark}那一带投来的目光，算不上友善，也谈不上敌意。`,
   ])}`;
 
-  const options = [
-    `上前问一句：${hook.title}这事，谁是头一个知道的？`,
-    `先去${landmark}那边绕一圈，看看能不能撞见两个说漏嘴的人。`,
-    `不急着掺和，先把手里的东西安顿好，再决定接不接这摊事。`,
-  ];
-  return { text: [p1, p2, p3, p4].join('\n\n'), options, when: `${hw}·${weather}` };
+  return [p1, p2, p3, p4].join('\n\n');
 }
 
 /* ---------- 7. 掷一个完整开局 ---------- */
@@ -1360,9 +1439,9 @@ function generateOpening(opts) {
   const race = pickRace(rng, opts.race);
   const region = pickRegion(rng, opts.region);
   const origin = pickOrigin(rng, opts.origin, region);
-  const talent = pickTalent(rng, opts.talent || 'normal');
+  const talent = resolveTalentSpec(opts.talent || 'normal');
   const hook = pickHook(rng, opts.hook, region);
-  const level = Math.max(1, Math.min(4, Number(opts.level) || 1));
+  const level = Math.max(1, Math.min(25, Number(opts.level) || 1));
   const tier = tierOf(level);
   const gender = opts.gender === 'male' || opts.gender === 'female'
     ? opts.gender
@@ -1372,7 +1451,7 @@ function generateOpening(opts) {
   const spot = rng.pick(region.场所);
   const place2 = rng.pick(region.场所.filter(p => p !== spot)) || spot;
 
-  const rolled = rollAttrs(rng, talent, race.bias, level);
+  const rolled = rollAttrsWithRules(rng, talent, race.bias, level, opts.lockedAttrs);
   const res = calcResources(rolled.attrs, level);
 
   const raceName = race.sub ? race.name + '-' + rng.pick(race.sub) : race.name;
@@ -1425,6 +1504,10 @@ function generateOpening(opts) {
     },
   };
 
+  const customHeroName = opts.name != null ? String(opts.name).trim() : '';
+  const reincarnationPoints = opts.reincarnationPoints != null && Number.isFinite(Number(opts.reincarnationPoints))
+    ? Number(opts.reincarnationPoints)
+    : rollReincarnationPoints(rng);
   const bundle = {
     id: 'open-' + Date.now().toString(36),
     seed,
@@ -1442,13 +1525,17 @@ function generateOpening(opts) {
       era: ERA.name, year: ERA.year, month: MONTHS[when.month - 1],
     },
     hero: {
+      name: customHeroName || undefined,
       race, raceName, gender, age: ageFor(rng, race),
-      origin, talent,
+      origin, talent, talentLevel: talent.name,
+      customStartRule: !!talent.isCustomStart,
       level, tier: tier.t,
-      attrs: rolled.attrs, base: rolled.base,
+      attrs: rolled.attrs, base: rolled.base, alloc: rolled.alloc,
       hp: res.hp, mp: res.mp, sp: res.sp,
-      money, currency: currencyOf(region),
+      money, reincarnationPoints, destinyPoints: 0,
+      currency: currencyOf(region),
       identities, jobs, skills, equipment, backpack,
+      assets: {},
       note: race.note,
     },
     relations,
@@ -1462,12 +1549,68 @@ function generateOpening(opts) {
       mpFormula: `(${rolled.attrs.智力}+${rolled.attrs.精神})×50×${tier.mp}=${res.mp}`,
       spFormula: `(${rolled.attrs.力量}+${rolled.attrs.敏捷})×50×${tier.mp}=${res.sp}`,
     },
+    background: {
+      name: '【自定义开局】',
+      description: '',
+    },
     warnings: [],
   };
-  bundle.opening = buildOpening(rng, { region, city, spot, hero: bundle.hero, hook, when });
-
+  bundle.background.description = buildBackgroundText(rng, { region, city, spot, hero: bundle.hero, hook, when });
   bundle.warnings = validateBundle(bundle);
   return bundle;
+}
+
+/** 在严格遵守数值规则的前提下重掷角色属性或角色设定 */
+function rollCharacterProfile(currentBundle, opts) {
+  opts = opts || {};
+  const mode = opts.mode || 'attrs'; // 'attrs' | 'profile'
+  const rngSeed = opts.seed || (Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36));
+  const rng = makeRng(rngSeed);
+
+  if (mode === 'profile' || !currentBundle || !currentBundle.hero) {
+    const fresh = generateOpening(Object.assign({}, opts, { seed: rngSeed }));
+    if (currentBundle && currentBundle.hero && opts.keepGear !== false) {
+      fresh.fromPreset = currentBundle.fromPreset || fresh.fromPreset;
+      fresh._sourcePreset = currentBundle._sourcePreset;
+      fresh.hero.name = (opts.name && String(opts.name).trim()) || currentBundle.hero.name || fresh.hero.name;
+      fresh.hero.equipment = JSON.parse(JSON.stringify(currentBundle.hero.equipment || {}));
+      fresh.hero.skills = JSON.parse(JSON.stringify(currentBundle.hero.skills || {}));
+      fresh.hero.backpack = JSON.parse(JSON.stringify(currentBundle.hero.backpack || {}));
+      fresh.hero.assets = JSON.parse(JSON.stringify(currentBundle.hero.assets || {}));
+      if (currentBundle.relations && Object.keys(currentBundle.relations).length) {
+        fresh.relations = JSON.parse(JSON.stringify(currentBundle.relations));
+      }
+      if (currentBundle.background && currentBundle.background.description) {
+        fresh.background = JSON.parse(JSON.stringify(currentBundle.background));
+      }
+      recalcHero(fresh);
+    }
+    return fresh;
+  }
+
+  const next = JSON.parse(JSON.stringify(currentBundle));
+  const h = next.hero;
+  const level = Math.max(1, Math.min(25, Number(opts.level != null ? opts.level : h.level) || 1));
+  const talent = opts.talent
+    ? resolveTalentSpec(opts.talent)
+    : resolveTalentSpec((h.talent && h.talent.id) || h.talentLevel || 'normal');
+  const raceMeta = (h.race && h.race.bias && h.race) || RACES.find(r => r.name === h.raceName || (h.raceName && h.raceName.startsWith(r.name))) || {};
+  const rolled = rollAttrsWithRules(rng, talent, raceMeta.bias || {}, level, opts.lockedAttrs);
+
+  h.level = level;
+  h.talent = talent;
+  h.talentLevel = talent.name;
+  h.customStartRule = !!talent.isCustomStart;
+  h.base = rolled.base;
+  h.alloc = rolled.alloc;
+  h.attrs = rolled.attrs;
+  if (opts.rollPoints) h.reincarnationPoints = rollReincarnationPoints(rng);
+  if (opts.name != null && String(opts.name).trim()) h.name = String(opts.name).trim();
+  if (next.options) {
+    next.options.level = level;
+    next.options.talent = talent.id;
+  }
+  return recalcHero(next);
 }
 
 /* ---------- 8. stat_data ---------- */
@@ -1626,7 +1769,9 @@ function toWorldEntry(bundle) {
 }
 
 function toOpeningText(bundle) {
-  return bundle.opening.text + '\n\n' + bundle.opening.options.map((o, i) => `${i + 1}. ${o}`).join('\n');
+  if (!bundle) return '';
+  if (bundle.background && bundle.background.description) return bundle.background.description;
+  return (bundle.opening && bundle.opening.text) || '';
 }
 
 function toBundleJson(bundle) {
@@ -1674,14 +1819,17 @@ function validateBundle(b) {
   const h = b.hero;
   const attrs = h.attrs;
   const tier = tierOf(h.level);
-  const isCustomOrHigh = !!(b.fromPreset || h.level > 4);
+  const isCustomOrHigh = !!(b.fromPreset || h.customStartRule || h.level > 4);
+  const csCap = 6 + (tier.t - 1) + Math.max(0, h.level - 1);
   ATTR_KEYS.forEach(k => {
     if (!Number.isInteger(attrs[k])) issues.push(`属性 ${k} 非整数`);
     if (attrs[k] < 0) issues.push(`属性 ${k} 为负`);
-    if (attrs[k] > ATTRIBUTE_CAP[tier.t]) issues.push(`属性 ${k}=${attrs[k]} 超过第${tier.t}层级极值 ${ATTRIBUTE_CAP[tier.t]}`);
+    const maxCap = (b.fromPreset || h.customStartRule) ? Math.max(ATTRIBUTE_CAP[tier.t], csCap) : ATTRIBUTE_CAP[tier.t];
+    if (attrs[k] > maxCap) issues.push(`属性 ${k}=${attrs[k]} 超过第${tier.t}层级极值 ${maxCap}`);
   });
   const sum = sumAttr(attrs);
-  if (!isCustomOrHigh && sum > 25 + (h.level - 1)) issues.push(`五维总和 ${sum} 超出点数预算`);
+  const maxSum = h.customStartRule ? (30 + (tier.t - 1) * 5 + Math.max(0, h.level - 1)) : (25 + (h.level - 1));
+  if (!b.fromPreset && h.level <= 4 && sum > maxSum) issues.push(`五维总和 ${sum} 超出点数预算`);
   const expectHp = Math.round(attrs.体质 * 100 * tier.hp + sum);
   if (h.hp !== expectHp) issues.push(`HP ${h.hp} ≠ 公式值 ${expectHp}`);
   const expectMp = Math.round((attrs.智力 + attrs.精神) * 50 * tier.mp);
@@ -1729,31 +1877,22 @@ function validateBundle(b) {
 function buildPrompt(bundle, opts) {
   opts = opts || {};
   const h = bundle.hero;
-  const rulesText = bundle.rules
-    ? [bundle.rules.core, bundle.rules.quality, bundle.rules.economy].filter(Boolean).join(' / ')
-    : 'DLC · 4.3.4 战斗协议';
-  const loreBlock = opts.loreText
-    ? '\n【指定世界书条目（必须遵守，不得引用原文）】\n' + opts.loreText + '\n'
+  const loreText = opts.loreText || '';
+  const loreBlock = loreText
+    ? '\n【指定世界书条目（必须遵守）】\n' + loreText + '\n'
     : '';
-  const vars = {
-    rulesText,
-    time: bundle.world.时间,
-    place: bundle.world.地点,
-    identityLine: `${h.raceName}｜${(h.identities || []).join('、') || '无籍人'}｜${(h.jobs || []).join('、') || '无业'}`,
-    tierLine: `第${cnNum(h.tier)}层级·${tierOf(h.level).name}（Lv.${h.level}）`,
-    attrsLine: ATTR_KEYS.map(k => k + attrShort(k) + h.attrs[k]).join(' '),
-    resLine: `HP ${h.hp} / MP ${h.mp} / SP ${h.sp}`,
-    gearLine: `${Object.keys(h.equipment || {}).join('、') || '无'}；${Object.keys(h.backpack || {}).join('、') || '无'}`,
-    moneyLine: `${h.money}Z ${h.currency || ''}`.trim(),
-    relationsLine: Object.keys(bundle.relations || {}).join('、') || '无',
-    hookTask: (bundle.hook && bundle.hook.任务) || '自由探索',
-    hookAnomaly: (bundle.hook && bundle.hook.异常) || '暂无异常',
-    hookGoal: (bundle.hook && bundle.hook.目标) || '开启新的人生轨迹',
-    loreBlock,
-    draftOpening: (bundle.opening && bundle.opening.text) || '',
-  };
-  if (typeof renderPrompt === 'function') {
-    const out = renderPrompt('opening_polish', vars);
+  const idea = [
+    `${h.raceName}，Lv.${h.level}，${(h.identities || []).join('、')}`,
+    `地点：${bundle.world.地点}`,
+    `五维：${ATTR_KEYS.map(k => k + h.attrs[k]).join(' ')}`,
+    `钩子：${(bundle.hook && bundle.hook.任务) || ''}`,
+  ].filter(Boolean).join('；');
+  if (typeof renderPrompt === 'function' && getPromptTemplate('opening_full')) {
+    const out = renderPrompt('opening_full', {
+      idea,
+      constraints: '严格遵守数值与品质限定（无需生成行动选项）',
+      loreBlock,
+    });
     return { messages: out.messages, system: out.system, user: out.user };
   }
   return { messages: [], system: '', user: '' };
@@ -1782,12 +1921,10 @@ function recalcHero(bundle) {
   return bundle;
 }
 
-/** 把编辑过的 bundle 规整成可导出的干净结构（去掉 UI 用字段） */
+/** 把编辑过的 bundle 规整成可导出的干净结构（去掉 UI 用字段与已移除的 opening/options） */
 function cleanBundle(bundle) {
   const b = JSON.parse(JSON.stringify(bundle));
-  delete b.opening.localText;
-  delete b.opening.polished;
-  delete b.opening.polishError;
+  delete b.opening;
   return b;
 }
 
@@ -1925,7 +2062,8 @@ async function injectOpening(bundle) {
     return { ok: false, reason: '创建开场消息需要酒馆助手（JS-Slash-Runner）' };
   }
   try {
-    await TH.createChatMessages([{ role: 'assistant', message: bundle.opening.text }], { refresh: 'all' });
+    const msgText = (bundle.background && bundle.background.description) || (bundle.opening && bundle.opening.text) || '自定义开局';
+    await TH.createChatMessages([{ role: 'assistant', message: msgText }], { refresh: 'all' });
   } catch (e) {
     return { ok: false, reason: '创建消息失败：' + (e && e.message ? e.message : String(e)) };
   }
@@ -2112,6 +2250,166 @@ function subscribeHostEvents(cb) {
   };
 }
 
+function listHostCharacters() {
+  const ctx = getSillyTavernContext();
+  const list = Array.isArray(ctx.characters) ? ctx.characters : [];
+  return list.filter(Boolean).map((ch, idx) => ({
+    key: String(ch.avatar || ch.name || ('char:' + idx)),
+    name: String(ch.name || (ch.data && ch.data.name) || ch.avatar || ('角色 ' + idx)),
+    avatar: String(ch.avatar || ''),
+    primaryWorld: String((ch.data && ch.data.extensions && ch.data.extensions.world) || ''),
+  }));
+}
+
+function getBoundCharWorldbooks(charKey) {
+  const G = typeof window !== 'undefined' ? window : globalThis;
+  const hw = getHostWindow();
+  const TH = getTavernHelper();
+  const ctx = getSillyTavernContext();
+  const chars = Array.isArray(ctx.characters) ? ctx.characters : [];
+  const inHost = !!(TH || chars.length || ctx.worldInfo || ctx.worldInfoSettings || ctx.chat);
+
+  let targetCh = null;
+  const curKey = getCurrentCharKey();
+  const curIdx = (ctx.characterId !== undefined && ctx.characterId !== null && ctx.characterId !== '')
+    ? Number(ctx.characterId)
+    : -1;
+  const currentCh = (curIdx >= 0 && chars[curIdx]) ? chars[curIdx] : null;
+  const want = charKey && charKey !== 'current' ? String(charKey) : '';
+  const isCurrentTarget = !want || (currentCh && (want === currentCh.avatar || want === currentCh.name || want === curKey || want === ('char:' + curIdx)));
+
+  if (isCurrentTarget) {
+    targetCh = currentCh;
+  } else {
+    targetCh = chars.find((ch, idx) => ch && (want === ch.avatar || want === ch.name || want === ('char:' + idx))) || currentCh;
+  }
+
+  let primary = '';
+  const additional = [];
+  const pushAdditional = name => {
+    const s = String(name || '').trim();
+    if (s && s !== primary && !additional.includes(s)) additional.push(s);
+  };
+
+  if (isCurrentTarget && TH && typeof TH.getCharWorldbookNames === 'function') {
+    try {
+      const bound = TH.getCharWorldbookNames('current');
+      if (bound) {
+        if (bound.primary) primary = String(bound.primary).trim();
+        if (Array.isArray(bound.additional)) bound.additional.forEach(pushAdditional);
+      }
+    } catch (e) { /* ignore */ }
+  }
+
+  if (targetCh) {
+    if (!primary) {
+      primary = String((targetCh.data && targetCh.data.extensions && targetCh.data.extensions.world) || '').trim();
+    }
+    const candidates = new Set([
+      String(targetCh.name || '').trim(),
+      String((targetCh.data && targetCh.data.name) || '').trim(),
+      String(targetCh.avatar || '').trim(),
+      String(targetCh.avatar || '').replace(/\.(png|webp|json)$/i, '').trim(),
+    ].filter(Boolean));
+
+    const charLoreArrays = [
+      ctx.worldInfoSettings && ctx.worldInfoSettings.charLore,
+      ctx.worldInfoSettings && ctx.worldInfoSettings.world_info && ctx.worldInfoSettings.world_info.charLore,
+      ctx.world_info_settings && ctx.world_info_settings.world_info && ctx.world_info_settings.world_info.charLore,
+      ctx.worldInfo && ctx.worldInfo.charLore,
+      ctx.world_info && ctx.world_info.charLore,
+      hw && hw.world_info && hw.world_info.charLore,
+      G && G.world_info && G.world_info.charLore,
+    ].filter(Array.isArray);
+
+    charLoreArrays.forEach(arr => {
+      arr.forEach(entry => {
+        if (!entry) return;
+        const ename = String(entry.name || '').trim();
+        if (!candidates.has(ename)) return;
+        if (Array.isArray(entry.extraBooks)) entry.extraBooks.forEach(pushAdditional);
+      });
+    });
+  }
+
+  const all = [];
+  if (primary) all.push(primary);
+  additional.forEach(n => { if (!all.includes(n)) all.push(n); });
+
+  const resolvedKey = targetCh ? String(targetCh.avatar || targetCh.name || want) : want;
+  const resolvedName = targetCh ? String(targetCh.name || (targetCh.data && targetCh.data.name) || targetCh.avatar || resolvedKey) : '';
+  const hasCard = !!(targetCh || primary || additional.length);
+
+  return {
+    inHost: hasCard,
+    charKey: resolvedKey,
+    charName: resolvedName,
+    primary,
+    additional,
+    all,
+  };
+}
+
+function getCurrentStatData(messageId) {
+  const G = typeof window !== 'undefined' ? window : globalThis;
+  const hw = getHostWindow();
+  const TH = getTavernHelper();
+  const ctx = getSillyTavernContext();
+  const Mvu = G.Mvu || (hw && hw.Mvu) || null;
+  const hasMsgId = messageId !== undefined && messageId !== null && messageId !== '' && Number.isFinite(Number(messageId));
+  const msgIdx = hasMsgId ? Number(messageId) : null;
+
+  const tryReadTarget = (target, label) => {
+    try {
+      if (Mvu && typeof Mvu.getMvuData === 'function') {
+        const d = Mvu.getMvuData(target);
+        if (d && d.stat_data && typeof d.stat_data === 'object') {
+          return { ok: true, statData: d.stat_data, messageId: target.message_id ?? msgIdx, source: 'Mvu:' + label };
+        }
+      }
+    } catch (e) { /* ignore */ }
+    try {
+      if (TH && typeof TH.getVariables === 'function') {
+        const v = TH.getVariables(target);
+        if (v && v.stat_data && typeof v.stat_data === 'object') {
+          return { ok: true, statData: v.stat_data, messageId: target.message_id ?? msgIdx, source: 'TH:' + label };
+        }
+      }
+    } catch (e) { /* ignore */ }
+    return null;
+  };
+
+  if (msgIdx !== null) {
+    const r = tryReadTarget({ type: 'message', message_id: msgIdx }, 'message#' + msgIdx);
+    if (r) return r;
+  }
+
+  const latest = tryReadTarget({ type: 'message', message_id: 'latest' }, 'latest');
+  if (latest) return latest;
+
+  const chatVar = tryReadTarget({ type: 'chat' }, 'chat');
+  if (chatVar) return chatVar;
+
+  const chat = Array.isArray(ctx.chat) ? ctx.chat : (Array.isArray(hw && hw.chat) ? hw.chat : []);
+  const start = msgIdx !== null ? Math.min(chat.length - 1, msgIdx) : (chat.length - 1);
+  for (let i = start; i >= 0; i--) {
+    const msg = chat[i];
+    if (!msg || !Array.isArray(msg.variables)) continue;
+    const sw = Number(msg.swipe_id) || 0;
+    const slot = msg.variables[sw] || msg.variables[0];
+    if (slot && slot.stat_data && typeof slot.stat_data === 'object') {
+      return { ok: true, statData: slot.stat_data, messageId: i, source: 'ctx.chat[' + i + ']' };
+    }
+  }
+
+  const metaVars = ctx.chatMetadata && ctx.chatMetadata.variables;
+  if (metaVars && metaVars.stat_data && typeof metaVars.stat_data === 'object') {
+    return { ok: true, statData: metaVars.stat_data, messageId: null, source: 'chatMetadata' };
+  }
+
+  return { ok: false, reason: '当前聊天未检测到 MVU 状态栏变量（stat_data）' };
+}
+
 /* ---------- 20_llm.js ---------- */
 /* =============================================================
  * 20_llm.js · 实时世界书分书与前缀自动分类 + 多通道模型接口 + AI 生成器
@@ -2131,14 +2429,15 @@ const DEFAULT_LLM = {
   model: '',
   temperature: 0.9,
   maxTokens: 2048,
-  polishOpening: false,
-  polishNews: false,
 };
 
 let llmConfig = Object.assign({}, DEFAULT_LLM);
 let customProvider = null;
 let lastLlmError = '';
 let loreState = {
+  boundCharKey: '',
+  boundCharName: '',
+  restrictToBoundCard: true,
   book: '__all__',
   prefix: '__all__',
   selected: [],
@@ -2426,6 +2725,9 @@ function loadLoreState() {
       const parsed = JSON.parse(raw);
       const bgt = Number(parsed.budget);
       loreState = {
+        boundCharKey: typeof parsed.boundCharKey === 'string' ? parsed.boundCharKey : '',
+        boundCharName: typeof parsed.boundCharName === 'string' ? parsed.boundCharName : '',
+        restrictToBoundCard: parsed.restrictToBoundCard !== false,
         book: typeof parsed.book === 'string' && parsed.book ? parsed.book : '__all__',
         prefix: typeof parsed.prefix === 'string' && parsed.prefix ? parsed.prefix : '__all__',
         selected: Array.isArray(parsed.selected) ? parsed.selected.filter(x => x && x.book && Number.isFinite(Number(x.uid))) : [],
@@ -2436,6 +2738,51 @@ function loadLoreState() {
     } catch (e) { /* 忽略坏数据 */ }
   }
   return loreState;
+}
+
+function getCardBinding() {
+  const bound = typeof getBoundCharWorldbooks === 'function'
+    ? getBoundCharWorldbooks(loreState.boundCharKey || 'current')
+    : { inHost: false, charKey: '', charName: '', primary: '', additional: [], all: [] };
+  return {
+    inHost: !!bound.inHost,
+    boundCharKey: loreState.boundCharKey || '',
+    boundCharName: loreState.boundCharName || bound.charName || '',
+    effectiveCharKey: bound.charKey || loreState.boundCharKey || '',
+    effectiveCharName: bound.charName || loreState.boundCharName || '',
+    restrictToBoundCard: true,
+    primary: bound.primary || '',
+    additional: Array.isArray(bound.additional) ? bound.additional : [],
+    allowedBooks: Array.isArray(bound.all) ? bound.all : [],
+  };
+}
+
+function pruneSelectionToAllowed(allowedList) {
+  const allowed = new Set(allowedList || []);
+  const cur = Array.isArray(loreState.selected) ? loreState.selected : [];
+  const filtered = cur.filter(x => allowed.has(x.book));
+  const nextBook = loreState.book !== '__all__' && !allowed.has(loreState.book) ? '__all__' : loreState.book;
+  saveLoreState({ selected: filtered, book: nextBook });
+  return filtered;
+}
+
+function bindCard(charKey, charName) {
+  const key = String(charKey || '').trim();
+  const resolved = typeof getBoundCharWorldbooks === 'function'
+    ? getBoundCharWorldbooks(key || 'current')
+    : { inHost: false, charKey: key, charName: charName || '', all: [] };
+  saveLoreState({
+    boundCharKey: key,
+    boundCharName: String(charName || resolved.charName || '').trim(),
+    restrictToBoundCard: true,
+    book: '__all__',
+  });
+  if (resolved.inHost) pruneSelectionToAllowed(resolved.all);
+  return getCardBinding();
+}
+
+function unbindCard() {
+  return bindCard('', '');
 }
 
 function saveLoreState(patch) {
@@ -2473,15 +2820,21 @@ function sortLorebooks(books) {
   });
 }
 
-/** 列出所有世界书与条目（酒馆助手优先，其次原生 worldInfo），自动解析前缀分类并按 DLC 优先排序 */
+/** 列出绑定角色卡允许的世界书与条目（酒馆助手优先，其次原生 worldInfo），严格受绑定卡世界书限制 */
 async function listLorebooks(opts) {
   opts = opts || {};
   const includeDisabled = !!opts.includeDisabled;
+  const binding = opts.ignoreCardBinding ? { inHost: false, allowedBooks: [] } : getCardBinding();
+  const allowedSet = (binding.inHost && binding.restrictToBoundCard) ? new Set(binding.allowedBooks || []) : null;
+
   const G = typeof window !== 'undefined' ? window : globalThis;
   const TH = (typeof getTavernHelper === 'function' ? getTavernHelper() : null) || G.TavernHelper;
   if (TH && typeof TH.getLorebooks === 'function' && typeof TH.getLorebookEntries === 'function') {
     let names = [];
     try { names = TH.getLorebooks() || []; } catch (e) { names = []; }
+    if (allowedSet) {
+      names = names.filter(n => allowedSet.has(n));
+    }
     const out = [];
     for (const name of names) {
       let entries = [];
@@ -2500,7 +2853,9 @@ async function listLorebooks(opts) {
   const ctx = typeof getSillyTavernContext === 'function' ? getSillyTavernContext() : tavernContext();
   const wi = ctx.worldInfo;
   if (wi && typeof wi === 'object') {
-    const out = Object.keys(wi).map(name => {
+    let names = Object.keys(wi);
+    if (allowedSet) names = names.filter(n => allowedSet.has(n));
+    const out = names.map(name => {
       const raw = (wi[name] && wi[name].entries) || {};
       return {
         name,
@@ -2654,8 +3009,12 @@ async function getLoreText(maxChars) {
 }
 
 async function getLoreInfo() {
+  const binding = getCardBinding();
   const books = await listLorebooks({ includeDisabled: false });
-  const selectedSet = new Set((loreState.selected || []).map(x => x.book + '#' + Number(x.uid)));
+  const visibleBookNames = new Set(books.map(b => b.name));
+  const curSel = loreState.selected || [];
+  const validSel = binding.inHost ? curSel.filter(x => visibleBookNames.has(x.book)) : curSel;
+  const selectedSet = new Set(validSel.map(x => x.book + '#' + Number(x.uid)));
   const selectedCount = selectedSet.size;
   const text = await getLoreText();
   const categories = {};
@@ -2668,6 +3027,7 @@ async function getLoreInfo() {
     b.selectedCount = bookSel;
   });
   return {
+    binding,
     books,
     bookCount: books.length,
     selectedCount,
@@ -2860,9 +3220,12 @@ async function generateFullOpeningWithAI(idea, opts) {
       signal: opts.signal,
     });
     const parsed = extractJsonFromText(out.text);
+    if (parsed && parsed.openingText && (!parsed.background || !parsed.background.description)) {
+      parsed.background = Object.assign({ name: '【自定义开局】' }, parsed.background || {}, { description: String(parsed.openingText) });
+    }
     const preset = typeof normalizeStartPreset === 'function' ? normalizeStartPreset(parsed) : parsed;
     const bundle = typeof startPresetToBundle === 'function'
-      ? startPresetToBundle(preset, { openingText: parsed.openingText || (preset.background && preset.background.description) || '' })
+      ? startPresetToBundle(preset)
       : null;
     return { ok: true, preset, bundle, raw: out };
   } catch (e) {
@@ -3592,12 +3955,14 @@ function writeArchive(list) {
 
 function saveToArchive(bundle, name) {
   const list = readArchive();
+  const cleanB = cloneJson(bundle);
+  delete cleanB.opening;
   const entry = {
     id: uid((bundle.seed || 'arch') + ':' + Date.now()),
     name: name || `命定开局 · ${bundle.world.city || '未知'} · ${(bundle.hook && bundle.hook.title) || '启程'}`,
     savedAt: new Date().toISOString(),
     seed: bundle.seed,
-    bundle: cloneJson(bundle),
+    bundle: cleanB,
   };
   writeArchive([entry].concat(list));
   return entry;
@@ -3611,6 +3976,217 @@ function removeArchive(id) {
 
 function getArchive(id) {
   return readArchive().find(x => x.id === id) || null;
+}
+
+/* ---------- 7. MVU 状态栏收藏引擎（装备 / 道具 / 技能 / 资产 / 伙伴） ---------- */
+const MVU_BOOKMARK_KINDS = ['equipment', 'item', 'skill', 'asset', 'partner'];
+const MVU_BOOKMARK_COSTS = {
+  common: 20, uncommon: 50, rare: 120, epic: 260,
+  legendary: 500, mythic: 800, only: 1000, system: 1000,
+};
+const MVU_PARTNER_COSTS = [50, 100, 180, 280, 400, 500, 650];
+
+function normalizeMvuRarity(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return 'common';
+  if (RARITY_KEY[s]) return RARITY_KEY[s];
+  if (RARITY_CN[s.toLowerCase()]) return s.toLowerCase();
+  return 'common';
+}
+
+function normalizeMvuStrMap(raw, fallbackObj) {
+  const out = {};
+  if (isPlainObject(raw)) {
+    Object.entries(raw).forEach(([k, v]) => {
+      const key = String(k || '').trim();
+      if (key) out[key] = v == null ? '' : (typeof v === 'string' ? v : JSON.stringify(v));
+    });
+  }
+  if (!Object.keys(out).length && fallbackObj) return Object.assign({}, fallbackObj);
+  return out;
+}
+
+function normalizeMvuTags(raw) {
+  if (Array.isArray(raw)) return raw.map(x => String(x || '').trim()).filter(Boolean);
+  if (typeof raw === 'string' && raw.trim()) return raw.split(/[、,，|]/).map(s => s.trim()).filter(Boolean);
+  return [];
+}
+
+function mvuItemToZaowu(kind, name, rawObj) {
+  const obj = isPlainObject(rawObj) ? rawObj : {};
+  const itemName = String(name || obj.name || '未命名').trim() || '未命名';
+  const rarity = normalizeMvuRarity(obj.品质 || obj.rarity);
+  const defaultCost = MVU_BOOKMARK_COSTS[rarity] || 20;
+
+  if (kind === 'partner') {
+    const a = isPlainObject(obj.属性) ? obj.属性 : (isPlainObject(obj.attributes) ? obj.attributes : {});
+    const lv = Math.max(1, Math.min(25, Number(obj.等级 != null ? obj.等级 : obj.level) || 1));
+    const tierIdx = Math.min(7, Math.max(1, Math.ceil(lv / 4)));
+    const costVal = Number.isFinite(Number(obj.cost)) ? Math.max(0, Number(obj.cost)) : MVU_PARTNER_COSTS[tierIdx - 1];
+    return {
+      name: itemName,
+      cost: costVal,
+      race: String(obj.种族 || obj.race || '人类').trim() || '人类',
+      lifeLevel: String(obj.lifeLevel || TIER_LABEL[tierIdx - 1]),
+      level: lv,
+      affinity: Number.isFinite(Number(obj.好感度 != null ? obj.好感度 : obj.affinity)) ? Number(obj.好感度 != null ? obj.好感度 : obj.affinity) : 0,
+      attributes: {
+        strength: Number(a.力量 != null ? a.力量 : a.strength) || 0,
+        dexterity: Number(a.敏捷 != null ? a.敏捷 : a.dexterity) || 0,
+        constitution: Number(a.体质 != null ? a.体质 : a.constitution) || 0,
+        intelligence: Number(a.智力 != null ? a.智力 : a.intelligence) || 0,
+        mind: Number(a.精神 != null ? a.精神 : a.mind) || 0,
+      },
+      identity: normalizeMvuTags(obj.身份 || obj.identity),
+      career: normalizeMvuTags(obj.职业 || obj.career),
+      equip: [],
+      skills: [],
+      personality: String(obj.性格 || obj.personality || ''),
+      like: String(obj.喜爱 || obj.like || ''),
+      app: String(obj.外貌 || obj.app || ''),
+      cloth: String(obj.着装 || obj.cloth || ''),
+      comment: String(obj.心里话 || obj.comment || ''),
+      backgroundInfo: String(obj.背景故事 || obj.backgroundInfo || ''),
+      stairway: isPlainObject(obj.登神长阶 || obj.stairway) ? cloneJson(obj.登神长阶 || obj.stairway) : {},
+      isContract: Boolean(obj.命定契约 || obj.isContract),
+      isCustom: true,
+    };
+  }
+
+  if (kind === 'asset') {
+    const rawSubs = isPlainObject(obj.内部资产) ? obj.内部资产 : {};
+    const subs = {};
+    Object.entries(rawSubs).forEach(([sk, sv]) => {
+      if (!sk.trim() || !isPlainObject(sv)) return;
+      subs[sk.trim()] = {
+        品质: normalizeMvuRarity(sv.品质 || rarity),
+        标签: normalizeMvuTags(sv.标签),
+        数量: Math.max(1, Math.round(Number(sv.数量) || 1)),
+        效果: normalizeMvuStrMap(sv.效果, { 说明: String(sv.描述 || '资产设施') }),
+        描述: String(sv.描述 || ''),
+        总占用空间: String(sv.总占用空间 || ''),
+      };
+    });
+    const descStr = String(obj.描述 || obj.description || '');
+    const tags = normalizeMvuTags(obj.标签 || obj.tag);
+    if (!Object.keys(subs).length) {
+      subs[itemName + '·主体'] = {
+        品质: rarity,
+        标签: tags.length ? tags : ['资产'],
+        数量: 1,
+        效果: { 说明: descStr || '来自 MVU 状态栏' },
+        描述: descStr || '来自 MVU 状态栏收藏',
+        总占用空间: String(obj.总空间 || '标准'),
+      };
+    }
+    return {
+      name: itemName,
+      cost: Number.isFinite(Number(obj.cost)) ? Math.max(0, Number(obj.cost)) : (defaultCost * 2),
+      rarity,
+      类型: String(obj.类型 || obj.type || '不动产').trim() || '不动产',
+      标签: tags,
+      总空间: String(obj.总空间 || ''),
+      位置: String(obj.位置 || ''),
+      结算: String(obj.结算 || ''),
+      描述: descStr,
+      内部资产: subs,
+      isCustom: true,
+    };
+  }
+
+  const effectMap = normalizeMvuStrMap(obj.效果 || obj.effect, { 说明: String(obj.描述 || obj.description || '来自 MVU 状态栏') });
+  const base = {
+    name: itemName,
+    cost: Number.isFinite(Number(obj.cost)) ? Math.max(0, Number(obj.cost)) : defaultCost,
+    rarity,
+    type: String(obj.类型 || obj.type || (kind === 'skill' ? '主动' : (kind === 'item' ? '道具' : '装备'))).trim() || '杂项',
+    tag: normalizeMvuTags(obj.标签 || obj.tag),
+    effect: effectMap,
+    description: String(obj.描述 || obj.description || ''),
+    isCustom: true,
+  };
+  if (kind === 'item') {
+    base.quantity = Math.max(1, Math.round(Number(obj.数量 != null ? obj.数量 : obj.quantity) || 1));
+  }
+  if (kind === 'skill') {
+    base.consume = String(obj.消耗 != null ? obj.消耗 : (obj.consume != null ? obj.consume : ''));
+  }
+  return base;
+}
+
+function getCurrentLibraryFingerprints() {
+  const fps = {};
+  MVU_BOOKMARK_KINDS.forEach(k => { fps[k] = new Set(); });
+  try {
+    const data = readZaowuSync();
+    MVU_BOOKMARK_KINDS.forEach(k => {
+      (data.library[k] || []).forEach(e => fps[k].add(payloadFingerprint(e.payload)));
+    });
+  } catch (e) { /* ignore when not in host */ }
+  return fps;
+}
+
+function isMvuItemCollected(kind, payload, fpMap) {
+  if (!MVU_BOOKMARK_KINDS.includes(kind) || !payload) return false;
+  const fps = fpMap || getCurrentLibraryFingerprints();
+  return !!(fps[kind] && fps[kind].has(payloadFingerprint(payload)));
+}
+
+function extractMvuCollectibles(statData, fpMap) {
+  const sd = isPlainObject(statData) ? statData : {};
+  const hero = isPlainObject(sd.主角) ? sd.主角 : {};
+  const rels = isPlainObject(sd.关系列表) ? sd.关系列表 : {};
+  const fps = fpMap || getCurrentLibraryFingerprints();
+
+  const sourceMap = {
+    equipment: isPlainObject(hero.装备) ? hero.装备 : {},
+    item: isPlainObject(hero.背包) ? hero.背包 : {},
+    skill: isPlainObject(hero.技能) ? hero.技能 : {},
+    asset: isPlainObject(hero.资产) ? hero.资产 : {},
+    partner: rels,
+  };
+
+  const out = {};
+  MVU_BOOKMARK_KINDS.forEach(kind => {
+    out[kind] = Object.entries(sourceMap[kind]).map(([name, raw]) => {
+      const payload = mvuItemToZaowu(kind, name, raw);
+      return {
+        kind,
+        name,
+        raw,
+        payload,
+        collected: isMvuItemCollected(kind, payload, fps),
+      };
+    });
+  });
+  return out;
+}
+
+async function collectMvuItemToZaowu(kind, name, rawObj) {
+  if (!MVU_BOOKMARK_KINDS.includes(kind)) return { ok: false, reason: '不支持的收藏类别：' + kind };
+  const payload = mvuItemToZaowu(kind, name, rawObj);
+  if (!checkZaowuPayload(kind, payload)) {
+    return { ok: false, reason: '转换后的造物数据未通过校验', payload };
+  }
+  const r = await zaowuAddLibraryEntry(kind, payload);
+  return Object.assign({}, r, { payload, alreadyExists: r.ok && !r.added });
+}
+
+async function collectMvuCategoryAll(kind, statData) {
+  if (!MVU_BOOKMARK_KINDS.includes(kind)) return { ok: false, reason: '不支持的收藏类别：' + kind };
+  const status = zaowuStatus();
+  if (!status.ok) return { ok: false, reason: status.reason };
+  const list = extractMvuCollectibles(statData)[kind] || [];
+  let added = 0;
+  let skipped = 0;
+  await updateZaowu(data => {
+    list.forEach(item => {
+      if (!checkZaowuPayload(kind, item.payload)) { skipped++; return; }
+      if (addPayloadToLibrary(data.library, kind, item.payload)) added++;
+      else skipped++;
+    });
+  });
+  return { ok: true, added, skipped, total: list.length };
 }
 
 /* ---------- 26_zaowu_runtime.js ---------- */
@@ -4419,9 +4995,22 @@ const FOE_STYLE_TEXT = `
 .foe-native-dialog :focus-visible { outline:2px solid var(--title-color); outline-offset:2px; }
 .foe-muted { color:var(--text-light,#aaa); font-size:.8rem; }
 .foe-message { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.7; }
+.foe-field-row { display:flex; flex-direction:column; gap:5px; margin-bottom:12px; }
+.foe-field-row label { font-size:.85rem; color:var(--text-light,#ccc); font-weight:600; }
+.foe-textarea { box-sizing:border-box; width:100%; min-height:92px; padding:10px 12px; border:1px solid var(--border-color,#5b4b38); border-radius:var(--radius-md,6px); background:var(--input-bg,#1c1b22); color:var(--text-color,#eee); font:inherit; line-height:1.6; resize:vertical; }
+.foe-mvu-trigger { display:inline-flex; align-items:center; gap:5px; padding:5px 11px; border:1px solid rgba(212,175,55,.65); border-radius:999px; background:rgba(24,22,30,.92); color:#f3d778; font:inherit; font-size:12px; font-weight:600; cursor:pointer; box-shadow:0 4px 12px rgba(0,0,0,.35); touch-action:manipulation; z-index:9999; }
+.foe-mvu-trigger:hover { background:#d4af37; color:#18171d; }
+.foe-mvu-dock { position:fixed; top:8px; left:10px; z-index:9999; pointer-events:auto; }
+.foe-mvu-tabs { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px; }
+.foe-mvu-tab { padding:6px 12px; border:1px solid var(--border-color,#5b4b38); border-radius:999px; background:rgba(255,255,255,.03); color:var(--text-color,#eee); font:inherit; font-size:.84rem; cursor:pointer; touch-action:manipulation; }
+.foe-mvu-tab.active { border-color:#d4af37; background:rgba(212,175,55,.2); color:#f3d778; font-weight:700; }
+.foe-mvu-card { display:flex; flex-direction:column; gap:6px; padding:10px 12px; margin-bottom:8px; border:1px solid var(--border-color,#5b4b38); border-radius:8px; background:rgba(0,0,0,.22); }
+.foe-mvu-card-head { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
+.foe-mvu-card-title { font-weight:700; color:#f3d778; font-size:.95rem; overflow-wrap:anywhere; }
+.foe-mvu-card-meta { font-size:.82rem; color:var(--text-light,#bbb); line-height:1.5; overflow-wrap:anywhere; }
 @media (max-width:768px) {
   .header-controls .control-buttons { flex-wrap:wrap; gap:6px; }
-  .foe-template-button, .foe-forge-button { min-height:38px; padding:6px 10px; font-size:.85rem; }
+  .foe-template-button, .foe-forge-button, .foe-roll-attrs-button { min-height:38px; padding:6px 10px; font-size:.85rem; }
   .foe-overlay { padding:8px; }
   .foe-dialog { max-height:95vh; width:96vw; }
   .foe-dialog-body, .foe-dialog-header, .foe-dialog-footer { padding:12px 14px; }
@@ -4429,8 +5018,12 @@ const FOE_STYLE_TEXT = `
   .foe-check-row { padding:10px 12px; min-height:44px; }
   .foe-check-row input { width:20px; height:20px; }
   .foe-trash { flex:0 0 36px; width:36px; height:36px; min-height:36px; padding:7px; }
-  .card-actions:has(.foe-copy) { flex-wrap:wrap; gap:6px; }
-  .foe-copy { padding:6px 10px; min-height:36px; }
+  .foe-entry .selectable-card { min-width:0; width:100%; box-sizing:border-box; }
+  .foe-entry .card-header { flex-wrap:wrap; align-items:center; }
+  .foe-entry .card-title, .foe-entry .item-name, .foe-entry .asset-name { min-width:0; white-space:normal; overflow-wrap:anywhere; }
+  .card-actions:has(.foe-copy), .card-actions:has(.foe-edit) { flex-wrap:wrap; gap:6px; }
+  .card-actions:has(.foe-edit) > button { flex:1 1 auto; min-height:36px; }
+  .foe-copy, .foe-edit { padding:6px 10px; min-height:36px; }
 }
 `;
 
@@ -4461,6 +5054,7 @@ class FatedOpeningEnhancer {
     this.nativeTypes = new Map();
     this.mounts = new Map();
     this.copies = new WeakMap();
+    this.edits = new WeakMap();
     this.boundForms = new WeakSet();
     this.sourceItem = undefined;
     this.sourcePartner = undefined;
@@ -4605,6 +5199,31 @@ class FatedOpeningEnhancer {
         const anchor = headerBtns.querySelector('.foe-template-button') || sample;
         if (anchor) anchor.after(this.ownedNode(foeCopyVueLook(forgeBtn, sample)));
         else headerBtns.append(this.ownedNode(forgeBtn));
+      }
+      if (!headerBtns.querySelector('.foe-roll-attrs-button')) {
+        const rollAttrBtn = foeBtn(this.doc, '', () => this.attempt(() => {
+          const ch = this.character.character || {};
+          const lv = Math.max(1, Math.min(25, Number(ch.level) || 1));
+          const tName = ch.talentLevel && resolveTalentSpec ? ch.talentLevel : (ch.talentLevel || '普通');
+          const spec = typeof resolveTalentSpec === 'function' ? resolveTalentSpec(tName) : { id: 'cs_putong', name: '普通', min: 22, max: 22, points: 22, isCustomStart: true };
+          const rng = typeof makeRng === 'function' ? makeRng(Date.now().toString(36) + Math.random()) : null;
+          if (!ch.talentLevel && this.character.updateCharacterField) {
+            this.character.updateCharacterField('talentLevel', spec.name);
+          }
+          if (typeof rollAttrsWithRules === 'function' && rng) {
+            const raceMeta = (typeof RACES !== 'undefined' && RACES.find(r => ch.race && ch.race.includes(r.name))) || {};
+            const rolled = rollAttrsWithRules(rng, spec, raceMeta.bias || {}, lv);
+            ch.basePoints = cloneJson(rolled.base);
+            ch.attributePoints = cloneJson(rolled.alloc);
+            const summary = ATTR_KEYS.map(k => k.slice(0, 1) + rolled.attrs[k]).join(' ');
+            this.notice(`已按 Lv.${lv} / 「${spec.name}」规则 Roll 五维：${summary}`, 'success');
+          }
+        }), 'foe-roll-attrs-button');
+        rollAttrBtn.append(foeIcon(this.doc, 'fa-wand-sparkles'), foeEl(this.doc, 'span', 'button-text', 'Roll属性'));
+        rollAttrBtn.title = '按当前等级与天赋规则一键 Roll 五维基础点与升级点';
+        const anchor2 = headerBtns.querySelector('.foe-forge-button') || headerBtns.querySelector('.foe-template-button') || sample;
+        if (anchor2) anchor2.after(this.ownedNode(foeCopyVueLook(rollAttrBtn, sample)));
+        else headerBtns.append(this.ownedNode(rollAttrBtn));
       }
     }
 
@@ -4924,6 +5543,116 @@ class FatedOpeningEnhancer {
     this.deletion = undefined;
   }
 
+  addEdit(cardEl, kind, entry) {
+    const toggle = cardEl.querySelector('.select-toggle');
+    if (!toggle) return;
+    let editBtn = toggle.parentElement.querySelector('.foe-edit');
+    if (!editBtn) {
+      editBtn = this.ownedNode(foeBtn(this.doc, '编辑', () => {
+        const ref = this.edits.get(editBtn);
+        if (ref) this.attempt(() => this.openEntryEditDialog(ref.kind, ref.entry));
+      }, 'foe-edit'));
+      toggle.before(editBtn);
+    }
+    this.edits.set(editBtn, { kind, entry });
+  }
+
+  openEntryEditDialog(kind, entry) {
+    const doc = this.doc;
+    const dlg = this.dialogs.open('编辑自定义' + (ZAOWU_LABELS[kind] || '条目'));
+    const src = cloneJson(entry.payload || {});
+    const isPartner = kind === 'partner';
+    const isBg = kind === 'background';
+    const isAsset = kind === 'asset';
+
+    const makeField = (labelText, inpEl) => {
+      const wrap = foeEl(doc, 'div', 'foe-field-row');
+      const lb = foeEl(doc, 'label', '', labelText);
+      wrap.append(lb, inpEl);
+      return wrap;
+    };
+
+    const nameIn = foeEl(doc, 'input', 'foe-input');
+    nameIn.value = src.name || '';
+    dlg.body.append(makeField('名称', nameIn));
+
+    let costIn = null;
+    if (!isBg) {
+      costIn = foeEl(doc, 'input', 'foe-input');
+      costIn.type = 'number';
+      costIn.min = '0';
+      costIn.value = String(src.cost != null ? src.cost : 20);
+      dlg.body.append(makeField('转生点费用', costIn));
+    }
+
+    let rarityIn = null;
+    if (!isBg && !isPartner) {
+      rarityIn = foeEl(doc, 'select', 'foe-input');
+      Object.entries(RARITY_CN).forEach(([k, cn]) => {
+        const o = foeEl(doc, 'option', '', cn + ' (' + k + ')');
+        o.value = k;
+        if (k === (src.rarity || 'common')) o.selected = true;
+        rarityIn.append(o);
+      });
+      dlg.body.append(makeField('品质', rarityIn));
+    }
+
+    let typeIn = null;
+    if (!isBg) {
+      typeIn = foeEl(doc, 'input', 'foe-input');
+      typeIn.value = isPartner ? (src.race || '') : (isAsset ? (src.类型 || '') : (src.type || ''));
+      dlg.body.append(makeField(isPartner ? '种族' : '类型', typeIn));
+    }
+
+    const descIn = foeEl(doc, 'textarea', 'foe-textarea');
+    descIn.value = isPartner ? (src.backgroundInfo || '') : (isAsset ? (src.描述 || '') : (src.description || ''));
+    dlg.body.append(makeField(isPartner ? '背景故事' : '描述', descIn));
+
+    const fold = foeEl(doc, 'details');
+    const sum = foeEl(doc, 'summary', 'foe-muted', '高级：完整 JSON 直接编辑');
+    sum.style.cursor = 'pointer';
+    sum.style.marginBottom = '8px';
+    const jsonIn = foeEl(doc, 'textarea', 'foe-textarea');
+    jsonIn.style.minHeight = '140px';
+    jsonIn.value = JSON.stringify(src, null, 2);
+    fold.append(sum, jsonIn);
+    dlg.body.append(fold);
+
+    dlg.footer.append(
+      foeBtn(doc, '取消', dlg.close),
+      foeBtn(doc, '保存修改', () => this.attempt(() => {
+        let next = cloneJson(src);
+        if (fold.open) {
+          next = JSON.parse(jsonIn.value);
+        } else {
+          next.name = nameIn.value.trim() || src.name || '未命名';
+          if (costIn) next.cost = Math.max(0, Number(costIn.value) || 0);
+          if (rarityIn) next.rarity = rarityIn.value;
+          if (typeIn) {
+            const tv = typeIn.value.trim();
+            if (isPartner) next.race = tv || next.race || '人类';
+            else if (isAsset) next.类型 = tv || next.类型 || '不动产';
+            else next.type = tv || next.type || '杂项';
+          }
+          if (isPartner) next.backgroundInfo = descIn.value;
+          else if (isAsset) next.描述 = descIn.value;
+          else next.description = descIn.value;
+        }
+        next.isCustom = true;
+        if (!checkZaowuPayload(kind, next)) {
+          throw new Error('修改后的字段不合命定造物校验规则');
+        }
+        this.storage.update(data => {
+          const hit = (data.library[kind] || []).find(x => x.id === entry.id);
+          if (!hit) throw new Error('找不到该自定义条目');
+          hit.payload = next;
+        });
+        this.notice('已保存修改：' + next.name, 'success');
+        dlg.close();
+      }), 'foe-primary')
+    );
+  }
+
   libraryControls(mount) {
     if (!mount.active) return;
     const entries = this.storage.get().library[mount.kind] || [];
@@ -4959,6 +5688,7 @@ class FatedOpeningEnhancer {
       }
 
       if (mount.kind !== 'background') this.addCopy(card, mount.kind, entry.payload);
+      this.addEdit(card, mount.kind, entry);
       const selBtn = card.querySelector('.select-toggle');
       if (!selBtn) return;
       const isSel = this.isSelected(mount.kind, entry.payload);
@@ -5213,6 +5943,140 @@ class FatedOpeningEnhancer {
   }
 }
 
+/* ---------- MVU 状态栏 iframe 收藏增强器 ---------- */
+function parseIframeMessageId(frameEl) {
+  if (!frameEl || !frameEl.id) return null;
+  const m = /^TH-message--(-?\d+)--/.exec(String(frameEl.id));
+  return m ? Number(m[1]) : null;
+}
+
+function isMvuStatusBarDoc(doc, frameEl) {
+  if (!doc || !doc.body) return false;
+  if (doc.querySelector('.header-controls')) return false;
+  const txt = String(doc.body.textContent || '');
+  const hasTabs = txt.includes('任务') && (txt.includes('持有物') || txt.includes('信息') || txt.includes('命定') || txt.includes('新闻'));
+  const hasMarker = !!doc.querySelector('#status-bar, .status-bar, .mvu-status, [data-mvu-status]');
+  if (!hasTabs && !hasMarker) return false;
+  const btns = doc.querySelectorAll('button, [role="tab"], .tab, .nav-tab').length;
+  if (btns < 2 && !hasMarker) return false;
+  if (typeof getCurrentStatData === 'function') {
+    const msgId = parseIframeMessageId(frameEl);
+    const res = getCurrentStatData(msgId);
+    if (res && res.ok) return true;
+  }
+  return hasTabs;
+}
+
+class MvuStatusBookmarkEnhancer {
+  constructor(doc, frameEl, notice) {
+    this.doc = doc;
+    this.frameEl = frameEl;
+    this.messageId = parseIframeMessageId(frameEl);
+    this.notice = notice;
+    this.alive = true;
+    this.activeKind = 'equipment';
+    this.dialogs = new FoeDialogHost(doc);
+
+    this.style = foeEl(doc, 'style');
+    this.style.dataset.foeMvuBookmark = 'true';
+    this.style.textContent = FOE_STYLE_TEXT;
+    doc.head.append(this.style);
+
+    this.dock = foeEl(doc, 'div', 'foe-mvu-dock');
+    this.trigger = foeBtn(doc, '⭐ 收藏到造物库', () => {
+      try { this.openDialog(); } catch (e) { this.notice(String(e && e.message ? e.message : e), 'error'); }
+    }, 'foe-mvu-trigger');
+    this.dock.append(this.trigger);
+    doc.body.append(this.dock);
+  }
+
+  openDialog() {
+    const doc = this.doc;
+    const dlg = this.dialogs.open('从 MVU 状态栏收藏到造物库');
+    const statRes = typeof getCurrentStatData === 'function' ? getCurrentStatData(this.messageId) : { ok: false, reason: '无法读取状态栏数据' };
+
+    const tabBar = foeEl(doc, 'div', 'foe-mvu-tabs');
+    const batchRow = foeEl(doc, 'div', 'foe-export-row');
+    const listWrap = foeEl(doc, 'div');
+
+    if (!statRes.ok || !statRes.statData) {
+      dlg.body.append(foeEl(doc, 'p', 'foe-message foe-muted', statRes.reason || '当前消息未读取到 stat_data'));
+      dlg.footer.append(foeBtn(doc, '关闭', dlg.close));
+      return;
+    }
+
+    const labels = { equipment: '装备', item: '道具', skill: '技能', asset: '资产', partner: '伙伴' };
+    const renderBody = () => {
+      const grouped = typeof extractMvuCollectibles === 'function' ? extractMvuCollectibles(statRes.statData) : {};
+      tabBar.innerHTML = '';
+      MVU_BOOKMARK_KINDS.forEach(kind => {
+        const arr = grouped[kind] || [];
+        const b = foeBtn(doc, `${labels[kind] || kind}(${arr.length})`, () => {
+          this.activeKind = kind;
+          renderBody();
+        }, 'foe-mvu-tab' + (kind === this.activeKind ? ' active' : ''));
+        tabBar.append(b);
+      });
+
+      const items = grouped[this.activeKind] || [];
+      batchRow.innerHTML = '';
+      if (items.length) {
+        const uncollected = items.filter(x => !x.collected).length;
+        const allBtn = foeBtn(doc, uncollected ? `全部收藏${labels[this.activeKind]}（未藏 ${uncollected}）` : '本类已全部收藏', async () => {
+          const r = await collectMvuCategoryAll(this.activeKind, statRes.statData);
+          this.notice(r.ok ? `已收藏 ${r.added} 条${labels[this.activeKind]}（跳过重复 ${r.skipped} 条）` : r.reason, r.ok ? 'success' : 'error');
+          renderBody();
+        }, uncollected ? 'foe-primary' : '');
+        allBtn.disabled = !uncollected;
+        batchRow.append(allBtn);
+      }
+
+      listWrap.innerHTML = '';
+      if (!items.length) {
+        listWrap.append(foeEl(doc, 'div', 'foe-empty foe-muted', `当前状态栏没有可收藏的${labels[this.activeKind]}`));
+        return;
+      }
+      items.forEach(it => {
+        const p = it.payload;
+        const card = foeEl(doc, 'div', 'foe-mvu-card');
+        const head = foeEl(doc, 'div', 'foe-mvu-card-head');
+        const title = foeEl(doc, 'div', 'foe-mvu-card-title', it.name);
+        const actBtn = foeBtn(doc, it.collected ? '✓ 已收藏' : '⭐ 收藏', async () => {
+          const r = await collectMvuItemToZaowu(this.activeKind, it.name, it.raw);
+          this.notice(r.ok ? (r.added ? `已收藏到「自定义${labels[this.activeKind]}」：${it.name}` : r.reason) : r.reason, r.ok ? (r.added ? 'success' : 'info') : 'error');
+          renderBody();
+        }, it.collected ? '' : 'foe-primary');
+        actBtn.disabled = !!it.collected;
+        head.append(title, actBtn);
+
+        const rarLabel = p.rarity ? (RARITY_CN[p.rarity] || p.rarity) : '';
+        const typeLabel = p.type || p.类型 || p.race || '';
+        const metaParts = [
+          rarLabel,
+          typeLabel,
+          p.cost != null ? (p.cost + ' 点') : '',
+          p.description || p.描述 || p.backgroundInfo || '',
+        ].filter(Boolean);
+        const meta = foeEl(doc, 'div', 'foe-mvu-card-meta', metaParts.join(' · '));
+        card.append(head, meta);
+        listWrap.append(card);
+      });
+    };
+
+    dlg.body.append(tabBar, batchRow, listWrap);
+    dlg.footer.append(foeBtn(doc, '关闭', dlg.close));
+    renderBody();
+  }
+
+  destroy() {
+    if (!this.alive) return;
+    this.alive = false;
+    this.dialogs.destroy();
+    this.dock.remove();
+    this.style.remove();
+  }
+}
+
 /* ---------- 宿主挂载管理器（原生扩展 + 脚本双宿主兼容 + 接管旧版 0.2.1） ---------- */
 let runtimeController = null;
 
@@ -5226,11 +6090,17 @@ function getActiveCustomStartEnhancer() {
 
 function getZaowuRuntimeStatus() {
   if (!runtimeController || !runtimeController.active) {
-    return { active: false, iframeCount: 0, tookOverLegacy: !!(runtimeController && runtimeController.tookOverLegacy) };
+    return {
+      active: false,
+      iframeCount: 0,
+      statusBarCount: 0,
+      tookOverLegacy: !!(runtimeController && runtimeController.tookOverLegacy),
+    };
   }
   return {
     active: true,
     iframeCount: runtimeController.enhancers.size,
+    statusBarCount: runtimeController.mvuEnhancers ? runtimeController.mvuEnhancers.size : 0,
     tookOverLegacy: !!runtimeController.tookOverLegacy,
   };
 }
@@ -5257,6 +6127,7 @@ function startZaowuRuntime() {
   let active = true;
   let validated = false;
   const enhancers = new Map();
+  const mvuEnhancers = new Map();
   const pendingObservers = new Map();
   const boundIframes = new Set();
   const badDocs = new WeakSet();
@@ -5301,6 +6172,8 @@ function startZaowuRuntime() {
       // 角色卡切换时重置挂载，重新绑定新角色卡
       enhancers.forEach(inst => inst.destroy());
       enhancers.clear();
+      mvuEnhancers.forEach(inst => inst.destroy());
+      mvuEnhancers.clear();
       charKey = nowKey;
       validated = false;
     }
@@ -5323,19 +6196,32 @@ function startZaowuRuntime() {
       }
       try {
         const doc = frame.contentDocument;
-        if (!doc || enhancers.has(doc) || badDocs.has(doc)) continue;
-        if (!doc.querySelector('#app') || !doc.querySelector('.header-controls')) {
-          if (!pendingObservers.has(doc)) {
-            const obs = new hostWin.MutationObserver(scanIframes);
-            obs.observe(doc, { childList: true, subtree: true });
-            pendingObservers.set(doc, obs);
-          }
+        if (!doc || badDocs.has(doc)) continue;
+        if (enhancers.has(doc)) continue;
+
+        if (doc.querySelector('#app') && doc.querySelector('.header-controls')) {
+          const mvuOld = mvuEnhancers.get(doc);
+          if (mvuOld) { mvuOld.destroy(); mvuEnhancers.delete(doc); }
+          const pendingObs = pendingObservers.get(doc);
+          if (pendingObs) { pendingObs.disconnect(); pendingObservers.delete(doc); }
+          const inst = new FatedOpeningEnhancer(doc, storageAdapter, notice);
+          enhancers.set(doc, inst);
           continue;
         }
-        const pendingObs = pendingObservers.get(doc);
-        if (pendingObs) { pendingObs.disconnect(); pendingObservers.delete(doc); }
-        const inst = new FatedOpeningEnhancer(doc, storageAdapter, notice);
-        enhancers.set(doc, inst);
+
+        if (!mvuEnhancers.has(doc) && isMvuStatusBarDoc(doc, frame)) {
+          const pendingObs = pendingObservers.get(doc);
+          if (pendingObs) { pendingObs.disconnect(); pendingObservers.delete(doc); }
+          const mvuInst = new MvuStatusBookmarkEnhancer(doc, frame, notice);
+          mvuEnhancers.set(doc, mvuInst);
+          continue;
+        }
+
+        if (!mvuEnhancers.has(doc) && !pendingObservers.has(doc)) {
+          const obs = new hostWin.MutationObserver(scanIframes);
+          obs.observe(doc, { childList: true, subtree: true });
+          pendingObservers.set(doc, obs);
+        }
       } catch (e) {
         if (frame.contentDocument) badDocs.add(frame.contentDocument);
         notice(String(e instanceof Error ? e.message : e), 'error');
@@ -5346,6 +6232,12 @@ function startZaowuRuntime() {
       if (!doc.defaultView || !doc.defaultView.frameElement || !doc.defaultView.frameElement.isConnected) {
         inst.destroy();
         enhancers.delete(doc);
+      }
+    }
+    for (const [doc, inst] of mvuEnhancers) {
+      if (!doc.defaultView || !doc.defaultView.frameElement || !doc.defaultView.frameElement.isConnected) {
+        inst.destroy();
+        mvuEnhancers.delete(doc);
       }
     }
     for (const [doc, obs] of pendingObservers) {
@@ -5379,6 +6271,8 @@ function startZaowuRuntime() {
     boundIframes.clear();
     enhancers.forEach(inst => inst.destroy());
     enhancers.clear();
+    mvuEnhancers.forEach(inst => inst.destroy());
+    mvuEnhancers.clear();
     if (hostWin[ZAOWU_GLOBAL_KEY] && hostWin[ZAOWU_GLOBAL_KEY].destroy === destroy) {
       delete hostWin[ZAOWU_GLOBAL_KEY];
     }
@@ -5389,10 +6283,11 @@ function startZaowuRuntime() {
     version: VERSION,
     owner: 'destiny-opening',
     getActiveEnhancers: () => Array.from(enhancers.values()),
+    getMvuEnhancers: () => Array.from(mvuEnhancers.values()),
   };
   if (typeof window !== 'undefined') window.addEventListener('pagehide', destroy);
 
-  runtimeController = { active: true, enhancers, tookOverLegacy, destroy };
+  runtimeController = { active: true, enhancers, mvuEnhancers, tookOverLegacy, destroy };
   scanIframes();
   return runtimeController;
 }
@@ -5745,7 +6640,9 @@ function startPresetToBundle(rawPreset, opts) {
   const genderRaw = resolvePresetField(c.gender, c.customGender, '男');
   const gender = /女/.test(genderRaw) ? 'female' : 'male';
   const talentId = CUSTOM_START_TALENTS[c.talentLevel] || 'normal';
-  const talent = TALENTS.find(t => t.id === talentId) || TALENTS[2];
+  const talent = typeof resolveTalentSpec === 'function'
+    ? resolveTalentSpec(c.talentLevel || talentId)
+    : (TALENTS.find(t => t.id === talentId) || TALENTS[2]);
 
   const equipment = zaowuEntryToStatMap(preset.equipments, 'equipment');
   const backpack = zaowuEntryToStatMap(preset.items, 'item');
@@ -5758,7 +6655,7 @@ function startPresetToBundle(rawPreset, opts) {
 
   const bgTitle = (preset.background && preset.background.name) || preset.name;
   const bgDesc = (preset.background && preset.background.description) || '';
-  const openingText = opts.openingText || bgDesc || `你站在${placeStr}，新的旅程由此开始。`;
+  const bgText = opts.openingText || bgDesc || '';
   const rng = makeRng('preset:' + preset.name);
   const when = { year: ERA.year, month: 1, day: 1, weekday: '星期一', hour: 9, minute: 0 };
   const timeStr = `${ERA.name}${when.year}年-${when.month}月-${when.day}日-${when.weekday}-09:00`;
@@ -5843,10 +6740,9 @@ function startPresetToBundle(rawPreset, opts) {
       mpFormula: `(${attrs.智力}+${attrs.精神})×50×${tier.mp}=${res.mp}`,
       spFormula: `(${attrs.力量}+${attrs.敏捷})×50×${tier.mp}=${res.sp}`,
     },
-    opening: {
-      text: openingText,
-      options: ['先整理一下随身装备与行囊', '打听眼下这片区域的近况', '按自己的步调迈出第一步'],
-      when: '自定义开局',
+    background: {
+      name: bgTitle || '【自定义开局】',
+      description: bgText,
     },
     warnings: [],
   };
@@ -5883,6 +6779,13 @@ function bundleToStartPreset(bundle, opts) {
     }
   });
 
+  const csTalentNames = new Set(['平庸', '普通', '出众', '卓越', '天纵奇才']);
+  const legacyToCsTalent = { 弱小: '平庸', 平凡: '平庸', 正常: '普通', 优良: '出众', 异禀: '卓越' };
+  const rawTalentName = h.talentLevel || prevChar.talentLevel || (h.talent && h.talent.name) || '普通';
+  const mappedTalentLevel = csTalentNames.has(rawTalentName)
+    ? rawTalentName
+    : (legacyToCsTalent[rawTalentName] || (csTalentNames.has(prevChar.talentLevel) ? prevChar.talentLevel : '普通'));
+
   const name = opts.name || baseSrc.name || `命定开局 · ${bundle.world.city || '未知'} · ${(bundle.hook && bundle.hook.title) || '启程'}`;
   const character = Object.assign({}, defaultStartCharacter(), prevChar, {
     name: h.name !== undefined ? h.name : (prevChar.name !== undefined ? prevChar.name : '无名旅人'),
@@ -5894,7 +6797,7 @@ function bundleToStartPreset(bundle, opts) {
     startLocation: (prevChar.startLocation === '自定义' ? '自定义' : (bundle.world.地点 || prevChar.startLocation)),
     customStartLocation: prevChar.startLocation === '自定义' ? (bundle.world.地点 || prevChar.customStartLocation || '') : (prevChar.customStartLocation || ''),
     level,
-    talentLevel: h.talentLevel || prevChar.talentLevel || (h.talent && h.talent.name) || '正常',
+    talentLevel: mappedTalentLevel,
     basePoints,
     attributePoints,
     money: Number(h.money) || 0,
@@ -5909,9 +6812,9 @@ function bundleToStartPreset(bundle, opts) {
   const partners = Object.entries(bundle.relations || {}).map(([n, npc]) => Object.assign(partnerToZaowu(n, npc, bundle), { isCustom: true }));
 
   const bgObj = isPlainObject(baseSrc.background) ? cloneJson(baseSrc.background) : {};
-  const openingDesc = (bundle.opening && bundle.opening.text) || bgObj.description || '';
+  const openingDesc = (bundle.background && bundle.background.description) || bgObj.description || '';
   const background = Object.assign({}, bgObj, {
-    name: bgObj.name || '【自定义开局】',
+    name: (bundle.background && bundle.background.name) || bgObj.name || '【自定义开局】',
     description: openingDesc,
   });
 
@@ -5987,7 +6890,15 @@ function applyToCustomStart(presetOrBundle) {
   };
 
   if (store.character && typeof store.character === 'object') {
-    Object.assign(store.character, cloneJson(preset.character));
+    const nextChar = cloneJson(preset.character);
+    const nextBP = cloneJson(nextChar.basePoints || {});
+    const nextAP = cloneJson(nextChar.attributePoints || {});
+    delete nextChar.basePoints;
+    delete nextChar.attributePoints;
+    // 先写入 level 与 talentLevel，确保 Pinia flush:'sync' 的重置 watcher 先运行完毕
+    Object.assign(store.character, nextChar);
+    store.character.basePoints = nextBP;
+    store.character.attributePoints = nextAP;
   }
   syncList('selectedEquipments', 'Equipment', preset.equipments);
   syncList('selectedItems', 'Item', preset.items);
@@ -6046,15 +6957,19 @@ const UI = {
   root: null,
   state: {
     bundle: null,
-    edited: '',
     tab: 'roll',
     editSub: 'hero',
     zwKind: 'equipment',
     zwSearch: '',
+    editingZaowuId: '',
+    mvuKind: 'equipment',
+    mvuStatData: null,
+    mvuSource: '',
+    lockedAttrs: {},
     presetSearch: '',
     renamingPreset: '',
     loreOnlySelected: false,
-    promptId: 'opening_polish',
+    promptId: 'opening_full',
     aiForged: null,
     busy: false,
   },
@@ -6074,12 +6989,25 @@ function optionList(items, selected, valueKey, labelKey) {
   }).join('');
 }
 
+function buildLevelOptionsHtml() {
+  const out = [];
+  for (let lv = 1; lv <= 25; lv++) {
+    const t = tierOf(lv);
+    out.push(`<option value="${lv}">Lv.${lv}（第${cnNum(t.t)}层级·${t.name}）</option>`);
+  }
+  return out.join('');
+}
+
 function buildPanelHtml() {
   const raceOptions = optionList(RACES, 'random', 'id', 'name');
   const regionOptions = REGIONS.map(r => `<option value="${r.id}">${esc(r.大陆)}·${esc(r.势力)}</option>`).join('');
   const originOptions = optionList(ORIGINS, 'random', 'id', 'name');
-  const talentOptions = optionList(TALENTS, 'normal', 'id', 'name');
+  const csTalentOptions = (typeof CUSTOM_START_TALENT_LIST !== 'undefined' ? CUSTOM_START_TALENT_LIST : []).map(
+    t => `<option value="${esc(t.id)}"${t.id === 'cs_putong' ? ' selected' : ''}>${esc(t.name)}（${t.points}点 / 耗${t.cost}）</option>`
+  ).join('');
+  const talentOptions = `<optgroup label="原版自定义开局天赋">${csTalentOptions}</optgroup><optgroup label="经典建角档位">${optionList(TALENTS, 'normal', 'id', 'name')}</optgroup>`;
   const hookOptions = optionList(HOOKS, 'random', 'id', 'title');
+  const levelOptions = buildLevelOptionsHtml();
 
   return `
 <div class="do-panel" role="dialog" aria-label="命定开局生成器" hidden>
@@ -6091,7 +7019,6 @@ function buildPanelHtml() {
   <nav class="do-tabs" role="tablist">
     <button class="do-tab on" data-tab="roll">掷骰</button>
     <button class="do-tab" data-tab="sheet">面板</button>
-    <button class="do-tab" data-tab="opening">开场白</button>
     <button class="do-tab" data-tab="archive">开局库</button>
     <button class="do-tab" data-tab="edit">造物</button>
     <button class="do-tab" data-tab="api">接口</button>
@@ -6099,13 +7026,9 @@ function buildPanelHtml() {
 
   <div class="do-body">
     <section class="do-pane on" data-pane="roll">
-      <div class="do-seedrow">
-        <label class="do-lbl" for="do-seed">种子</label>
-        <input id="do-seed" class="do-input do-seed" type="text" spellcheck="false" placeholder="留空=随机">
-        <button class="do-btn ghost" data-act="reroll-seed" title="换一个随机种子">🎲</button>
-      </div>
-
       <div class="do-grid">
+        <label class="do-field"><span>主角名</span>
+          <input class="do-input" data-opt="name" spellcheck="false" placeholder="留空随机或沿用当前"></label>
         <label class="do-field"><span>种族</span>
           <select class="do-select" data-opt="race"><option value="random">随机</option>${raceOptions}</select></label>
         <label class="do-field"><span>地域</span>
@@ -6121,18 +7044,19 @@ function buildPanelHtml() {
             <option value="any">随机</option><option value="female">女</option><option value="male">男</option>
           </select></label>
         <label class="do-field"><span>等级</span>
-          <select class="do-select" data-opt="level">
-            <option value="1">Lv.1（标准开局）</option>
-            <option value="2">Lv.2</option><option value="3">Lv.3</option><option value="4">Lv.4</option>
-          </select></label>
+          <select class="do-select" data-opt="level">${levelOptions}</select></label>
       </div>
 
-      <button class="do-btn primary wide" data-act="generate">掷出这一世</button>
-      <p class="do-hint">同一种子必然掷出同一个开局；换个种子等于换一条命。</p>
+      <div class="do-actions">
+        <button class="do-btn primary" data-act="generate">🎲 掷出完整开局</button>
+        <button class="do-btn" data-act="roll-profile">🎯 Roll 角色属性与设定</button>
+      </div>
+
+      <div class="do-card" data-roll-preview style="margin-top:14px"></div>
 
       <div class="do-card do-ai-card">
         <div class="do-cardtitle">AI 一键生成自定义开局 <span class="do-tag" data-ai-provider>跟接口同步</span></div>
-        <p class="do-hint">会带上你在「接口」页勾选的世界书条目与每轮方案，直接生成全套主角/装备/道具/技能/开局剧情。</p>
+        <p class="do-hint">会带上你在「接口」页（仅限绑定卡世界书）勾选的世界书条目与每轮方案，直接生成全套主角/装备/道具/技能/开局剧情。</p>
         <label class="do-field"><span>开局构想</span>
           <textarea class="do-input" data-ai-idea rows="2" spellcheck="false" placeholder="例如：大渊王朝西极关落魄剑修，Lv.3，带一把祖传断剑和一只狐妖伙伴"></textarea></label>
         <label class="do-field"><span>额外约束（可选）</span>
@@ -6149,28 +7073,10 @@ function buildPanelHtml() {
       <div class="do-sheet" hidden></div>
     </section>
 
-    <section class="do-pane" data-pane="opening" hidden>
-      <div class="do-empty">还没有生成。</div>
-      <div class="do-open" hidden>
-        <div class="do-openbar">
-          <span class="do-chip" data-open-when></span>
-          <button class="do-btn ghost" data-act="polish" title="调用已配置的模型重写">🪄 模型润色</button>
-        </div>
-        <textarea class="do-textarea" data-open-text spellcheck="false"></textarea>
-        <ol class="do-options" data-open-options></ol>
-        <div class="do-actions">
-          <button class="do-btn" data-act="copy-opening">📋 复制开场白</button>
-          <button class="do-btn" data-act="send-input">➡ 发送到输入框</button>
-          <button class="do-btn primary" data-act="inject-opening">🚀 设为开场并注入</button>
-          <button class="do-btn ghost" data-act="reset-opening">↺ 恢复本地版</button>
-        </div>
-      </div>
-    </section>
-
     <section class="do-pane" data-pane="archive" hidden>
       <div class="do-card">
         <div class="do-cardtitle">命定自定义开局（start_presets） <span class="do-tag" data-cs-status>检测中…</span></div>
-        <p class="do-hint">直接读写角色卡 <code>start_presets</code>：可统一管理之前的历史开局与新开局，并与自定义开局界面实时抓拍/回填。</p>
+        <p class="do-hint">直接读写角色卡 <code>start_presets</code>：统一管理之前的历史开局与新开局，并与自定义开局界面实时抓拍/回填。</p>
         <div class="do-inline-row">
           <input class="do-input" data-preset-name spellcheck="false" placeholder="保存名称（留空用当前开局名）">
         </div>
@@ -6201,7 +7107,7 @@ function buildPanelHtml() {
     <section class="do-pane" data-pane="edit" hidden>
       <div class="do-subtabs" role="tablist">
         <button class="do-subtab on" data-subtab="hero">编辑当前开局</button>
-        <button class="do-subtab" data-subtab="zaowu">命定造物库（0.2.1）</button>
+        <button class="do-subtab" data-subtab="zaowu">命定造物库（0.2.1 + MVU收藏）</button>
       </div>
 
       <div class="do-subpane on" data-subpane="hero">
@@ -6222,13 +7128,30 @@ function buildPanelHtml() {
       <div class="do-subpane" data-subpane="zaowu" hidden>
         <div class="do-card">
           <div class="do-cardtitle">命定造物 · 实时增强 <span class="do-tag" data-zw-status>检测中…</span></div>
-          <p class="do-hint" data-zw-runtime-hint>已完整移植命定造物 0.2.1：自动挂载到「自定义开局」页面提供 6 类自定义库、+ 修改回填、以及「开局模板插件」弹窗。</p>
+          <p class="do-hint" data-zw-runtime-hint>自动挂载到「自定义开局」与「MVU 状态栏」页面：提供 6 类自定义库、条目编辑、+ 修改回填、MVU 状态栏收藏与「开局模板插件」弹窗。</p>
           <div class="do-actions">
             <button class="do-btn primary" data-act="zw-save">💾 存为开局模板</button>
             <button class="do-btn" data-act="zw-export">⬇ 导出模板 JSON</button>
             <button class="do-btn" data-act="zw-import">⬆ 导入模板 JSON</button>
             <button class="do-btn ghost" data-act="zw-refresh">↻ 刷新</button>
           </div>
+        </div>
+
+        <div class="do-card">
+          <div class="do-cardtitle">从 MVU 状态栏收藏 <span class="do-tag" data-mvu-status>未读取</span></div>
+          <p class="do-hint">直接读取当前聊天 MVU 状态栏（<code>stat_data</code>）中的装备、道具、技能、资产与关系伙伴，一键收藏到自定义造物库。</p>
+          <div class="do-actions" style="margin-top:8px">
+            <button class="do-btn primary" data-act="mvu-refresh">↻ 读取当前状态栏</button>
+            <button class="do-btn" data-act="mvu-collect-all">⭐ 全部收藏本类</button>
+          </div>
+          <div class="do-pillbar" data-mvu-kindbar style="margin-top:10px">
+            <button class="do-pill on" data-mvu-kind="equipment">装备</button>
+            <button class="do-pill" data-mvu-kind="item">道具</button>
+            <button class="do-pill" data-mvu-kind="skill">技能</button>
+            <button class="do-pill" data-mvu-kind="asset">资产</button>
+            <button class="do-pill" data-mvu-kind="partner">伙伴</button>
+          </div>
+          <div class="do-list" data-mvu-list><p class="do-none">点击「读取当前状态栏」获取可收藏条目。</p></div>
         </div>
 
         <div class="do-card">
@@ -6277,7 +7200,19 @@ function buildPanelHtml() {
     <section class="do-pane" data-pane="api" hidden>
       <div class="do-card">
         <div class="do-cardtitle">分世界书 × 前缀分类勾选 <span class="do-tag" data-lore-status>未读取</span></div>
-        <p class="do-hint">全部实时读取酒馆原文、禁止自整理。可跨世界书叠加勾选，并把每轮选择存为方案随时切回。</p>
+        <p class="do-hint">全部实时读取绑定卡的世界书原文、禁止自整理。可跨书叠加勾选，并把每轮选择存为方案随时切回。</p>
+
+        <div class="do-profile-box" data-lore-bind-box>
+          <div class="do-cardtitle" style="margin-bottom:6px">📌 绑定角色卡（限定世界书） <span class="do-tag" data-lore-bind-tag>检测中…</span></div>
+          <p class="do-hint" style="margin-bottom:8px">开启后仅允许查看和勾选当前绑定角色卡所绑定的世界书，避免误选其他卡的设定。</p>
+          <div class="do-grid two">
+            <label class="do-field"><span>选择绑定角色卡</span>
+              <select class="do-select" data-lore-bind-char></select></label>
+            <div class="do-actions" style="align-items:flex-end;margin-top:0">
+              <button class="do-btn primary" data-act="lore-bind-current">📌 绑定当前卡</button>
+            </div>
+          </div>
+        </div>
 
         <div class="do-profile-box">
           <div class="do-inline-row">
@@ -6301,7 +7236,7 @@ function buildPanelHtml() {
         </div>
 
         <div class="do-grid two">
-          <label class="do-field"><span>世界书（DLC 排前）</span>
+          <label class="do-field"><span>绑定世界书（DLC 排前）</span>
             <select class="do-select" data-lore-book></select></label>
           <label class="do-field"><span>条目前缀分类</span>
             <select class="do-select" data-lore-prefix></select></label>
@@ -6348,7 +7283,6 @@ function buildPanelHtml() {
           <label class="do-field"><span>上限 tokens</span>
             <input class="do-input" data-llm="maxTokens" type="number" min="128" max="16384" step="64" value="2048"></label>
         </div>
-        <label class="do-switch"><input type="checkbox" data-llm="polishOpening"> 掷骰后自动用模型润色开场白</label>
         <div class="do-actions">
           <button class="do-btn primary" data-act="save-llm">保存</button>
           <button class="do-btn" data-act="test-llm">测试连接</button>
@@ -6385,8 +7319,8 @@ function buildPanelHtml() {
   </div>
 
   <footer class="do-foot">
-    <span data-foot-seed>seed —</span>
-    <span class="do-foot-right">命定之诗 v4.3 · 手机端适配</span>
+    <span data-foot-info>命定之诗与黄昏之歌 v4.3</span>
+    <span class="do-foot-right">v${VERSION} · 手机端适配</span>
   </footer>
 </div>
 <div class="do-toast" hidden></div>`;
@@ -6461,8 +7395,20 @@ function setBusy(on, label) {
   const btn = UI.root && UI.root.querySelector('[data-act="generate"]');
   if (btn) {
     btn.disabled = on;
-    btn.textContent = on ? (label || '处理中…') : '掷出这一世';
+    btn.textContent = on ? (label || '处理中…') : '🎲 掷出完整开局';
   }
+}
+
+function readLockedAttrs() {
+  const locked = {};
+  const b = UI.state.bundle;
+  if (!b || !b.hero || !b.hero.attrs) return locked;
+  ATTR_KEYS.forEach(k => {
+    if (UI.state.lockedAttrs && UI.state.lockedAttrs[k]) {
+      locked[k] = Number(b.hero.attrs[k]) || 0;
+    }
+  });
+  return locked;
 }
 
 function readOptions() {
@@ -6473,7 +7419,7 @@ function readOptions() {
     if (key === 'level') v = Number(v);
     opts[key] = v;
   });
-  opts.seed = (UI.root.querySelector('#do-seed').value || '').trim();
+  opts.lockedAttrs = readLockedAttrs();
   return opts;
 }
 
@@ -6486,10 +7432,53 @@ function fillOptionsFromBundle(b) {
   if (b.options) {
     set('race', b.options.race); set('region', b.options.region); set('origin', b.options.origin);
     set('talent', b.options.talent); set('hook', b.options.hook);
-    set('gender', b.options.gender); set('level', String(Math.min(4, Math.max(1, Number(b.options.level) || 1))));
+    set('gender', b.options.gender); set('level', String(Math.min(25, Math.max(1, Number(b.options.level || (b.hero && b.hero.level)) || 1))));
   }
-  const seedEl = UI.root.querySelector('#do-seed');
-  if (seedEl) seedEl.value = b.seed || '';
+  const nameEl = UI.root.querySelector('[data-opt="name"]');
+  if (nameEl && b.hero && b.hero.name !== undefined) nameEl.value = b.hero.name || '';
+}
+
+function renderRollPreview(b) {
+  const host = UI.root && UI.root.querySelector('[data-roll-preview]');
+  if (!host) return;
+  if (!b || !b.hero) {
+    host.innerHTML = '<div class="do-cardtitle">角色属性与规则预览</div><p class="do-none">点击上方「掷出完整开局」或「Roll 角色属性与设定」开始，将严格按数值规则计算五维与资源。</p>';
+    return;
+  }
+  const h = b.hero;
+  const tier = tierOf(h.level);
+  const cap = ATTRIBUTE_CAP[tier.t] || 20;
+  const warnText = b.warnings && b.warnings.length ? `⚠ ${b.warnings.length} 条校验提示` : '✓ 符合规则';
+  const warnCls = b.warnings && b.warnings.length ? 'bad' : 'ok';
+  const sum = sumAttr(h.attrs);
+  const attrRows = ATTR_KEYS.map(k => {
+    const v = h.attrs[k] || 0;
+    const isLock = !!(UI.state.lockedAttrs && UI.state.lockedAttrs[k]);
+    return `<label class="do-roll-attr">
+      <span class="do-roll-attr-name">${k}</span>
+      <b>${v}</b>
+      <span class="do-roll-attr-lock"><input type="checkbox" data-lock-attr="${k}"${isLock ? ' checked' : ''}> 锁定</span>
+    </label>`;
+  }).join('');
+
+  const estCost = typeof calcCustomStartCost === 'function' ? calcCustomStartCost(h) : 0;
+  const rp = h.reincarnationPoints != null ? Number(h.reincarnationPoints) : 1000;
+  host.innerHTML = `
+    <div class="do-cardtitle">角色属性与规则预览 <span class="do-tag ${warnCls}">${esc(warnText)}</span></div>
+    <p class="do-hint">${esc(h.name || '未命名')} · ${esc(h.raceName)} · ${esc(h.gender === 'female' ? '女' : '男')}/${h.age}岁 · Lv.${h.level}（第${cnNum(tier.t)}层级，单项上限 ${cap}）· 天赋「${esc(h.talentLevel || (h.talent && h.talent.name) || '正常')}」 · 转生点 ${rp}（预估消耗 ${estCost}）</p>
+    <div class="do-roll-attrs">${attrRows}</div>
+    <div class="do-res" style="margin-top:8px">
+      <div><span>五维和</span><b>${sum}</b></div>
+      <div><span>HP</span><b>${h.hp}</b></div>
+      <div><span>MP</span><b>${h.mp}</b></div>
+      <div><span>SP</span><b>${h.sp}</b></div>
+    </div>
+    <div class="do-actions" style="margin-top:10px">
+      <button class="do-btn ghost" data-act="roll-attrs">🎲 按规则重掷五维</button>
+      <button class="do-btn ghost" data-act="roll-points">🎲 Roll 转生点</button>
+      <button class="do-btn ghost" data-act="cs-apply-current">⚡ 回填自定义开局</button>
+      <button class="do-btn ghost" data-act="goto-sheet">📊 查看完整面板</button>
+    </div>`;
 }
 
 function attrBars(attrs) {
@@ -6584,18 +7573,6 @@ function renderSheet(b) {
   `;
 }
 
-function renderOpening(b) {
-  const host = UI.root.querySelector('.do-open');
-  const empty = UI.root.querySelector('[data-pane="opening"] .do-empty');
-  if (!b) { host.hidden = true; if (empty) empty.hidden = false; return; }
-  if (empty) empty.hidden = true;
-  host.hidden = false;
-  UI.root.querySelector('[data-open-when]').textContent = `${b.world.city || '开局'} · ${b.opening.when || ''}`;
-  UI.root.querySelector('[data-open-text]').value = UI.state.edited || b.opening.text;
-  const ol = UI.root.querySelector('[data-open-options]');
-  ol.innerHTML = (b.opening.options || []).map((o, i) => `<li><span class="do-idx">${i + 1}</span>${esc(o)}</li>`).join('');
-}
-
 /* ---------- 编辑 ---------- */
 function effectText(effect) {
   return Object.entries(effect || {}).map(([k, v]) => k + ': ' + v).join('；');
@@ -6677,6 +7654,9 @@ function renderEdit(b) {
       <div class="do-cardtitle">五维 <span class="do-tag" data-edit-sum></span></div>
       <div class="do-grid">
         ${ATTR_KEYS.map(k => editInput(k, 'hero.attrs.' + k, h.attrs[k], 'number')).join('')}
+      </div>
+      <div class="do-actions" style="margin-top:8px">
+        <button class="do-btn ghost" data-act="roll-attrs">🎲 按规则重掷五维</button>
       </div>
       <p class="do-hint">改完应用后按 DLC 公式重算 HP/MP/SP。</p>
     </div>
@@ -6820,8 +7800,7 @@ function applyEdit() {
   recalcHero(b);
   renderSheet(b);
   renderEdit(b);
-  renderOpening(b);
-  UI.root.querySelector('[data-foot-seed]').textContent = 'seed ' + b.seed + '（已手改）';
+  renderRollPreview(b);
   toast(b.warnings.length ? `已应用，有 ${b.warnings.length} 条校验提示` : '已应用修改，资源已重算', 3000);
 }
 
@@ -6831,15 +7810,15 @@ function applyEditJson() {
   let next;
   try { next = JSON.parse(ta.value); }
   catch (e) { toast('JSON 解析失败：' + e.message, 3600); return; }
-  if (!next || !next.world || !next.hero || !next.opening) { toast('至少要有 world / hero / opening 三段'); return; }
+  if (!next || !next.world || !next.hero) { toast('至少要有 world / hero 两段'); return; }
   if (!next.hero.attrs) { toast('hero.attrs 不能为空'); return; }
-  next.seed = next.seed || (UI.state.bundle && UI.state.bundle.seed) || 'json';
   next.rules = next.rules || cloneJson(RULES.source);
+  delete next.opening;
   recalcHero(next);
   UI.state.bundle = next;
   renderSheet(next);
   renderEdit(next);
-  renderOpening(next);
+  renderRollPreview(next);
   toast(next.warnings.length ? `已应用 JSON，${next.warnings.length} 条提示` : '已应用 JSON', 3000);
 }
 
@@ -6899,7 +7878,12 @@ function renderLoreEntries() {
   const listEl = UI.root.querySelector('[data-lore-list]');
   if (!listEl) return;
   if (!LORE_UI.books.length) {
-    listEl.innerHTML = '<p class="do-none">没读到酒馆世界书；可在下面手动补充。</p>';
+    const binding = typeof getCardBinding === 'function' ? getCardBinding() : null;
+    if (binding && binding.inHost) {
+      listEl.innerHTML = `<p class="do-none">当前绑定卡「${esc(binding.effectiveCharName || '未命名')}」没有绑定任何世界书；受绑定限制，已屏蔽其他未绑定世界书。</p>`;
+    } else {
+      listEl.innerHTML = '<p class="do-none">没读到酒馆世界书；可在下面手动补充。</p>';
+    }
     return;
   }
   const q = ((UI.root.querySelector('[data-lore-search]') && UI.root.querySelector('[data-lore-search]').value) || '').trim().toLowerCase();
@@ -6985,8 +7969,30 @@ async function renderLoreTab() {
     LORE_UI.book = '__all__';
   }
 
+  // 渲染绑定卡选择器与状态标签
+  const bindTag = UI.root.querySelector('[data-lore-bind-tag]');
+  const bindSel = UI.root.querySelector('[data-lore-bind-char]');
+  const binding = info.binding || (typeof getCardBinding === 'function' ? getCardBinding() : null);
+  if (bindTag && binding) {
+    if (binding.inHost) {
+      bindTag.textContent = binding.effectiveCharName
+        ? `已绑「${binding.effectiveCharName}」· ${binding.allowedBooks.length} 本书`
+        : '未检测到打开的角色卡';
+    } else {
+      bindTag.textContent = '本地演示（未连酒馆）';
+    }
+  }
+  if (bindSel && typeof listHostCharacters === 'function') {
+    const chars = listHostCharacters();
+    const curVal = (binding && binding.boundCharKey) || '';
+    const curAutoName = (binding && binding.effectiveCharName) || '跟随当前聊天卡';
+    bindSel.innerHTML = `<option value="">自动跟随当前卡（${esc(curAutoName)}）</option>`
+      + chars.map(c => `<option value="${esc(c.key)}"${c.key === curVal ? ' selected' : ''}>${esc(c.name)}${c.primaryWorld ? ' · 主书: ' + esc(c.primaryWorld) : ''}</option>`).join('');
+    bindSel.value = chars.some(c => c.key === curVal) ? curVal : '';
+  }
+
   const totalEntries = info.books.reduce((s, b) => s + b.entries.length, 0);
-  sel.innerHTML = `<option value="__all__">全部世界书（已选 ${info.selectedCount} / 共 ${totalEntries} 条）</option>`
+  sel.innerHTML = `<option value="__all__">全部绑定世界书（已选 ${info.selectedCount} / 共 ${totalEntries} 条）</option>`
     + info.books.map(b => `<option value="${esc(b.name)}">${b.isDlc ? '[DLC] ' : ''}${esc(b.name)}（${b.selectedCount || 0}/${b.entries.length}）</option>`).join('');
   sel.value = LORE_UI.book;
 
@@ -7120,7 +8126,7 @@ function renderArchiveTab() {
   arList.innerHTML = archive.length
     ? archive.map(x => `
       <div class="do-row">
-        <div class="do-row-main"><b>${esc(x.name)}</b><span>${esc(fmtTime(x.savedAt))} · seed ${esc(x.seed)}</span></div>
+        <div class="do-row-main"><b>${esc(x.name)}</b><span>${esc(fmtTime(x.savedAt))}</span></div>
         <div class="do-row-acts">
           <button class="do-mini primary" data-act="ar-load" data-id="${esc(x.id)}">载入</button>
           <button class="do-mini" data-act="ar-to-cs" data-id="${esc(x.id)}">转存预设</button>
@@ -7131,10 +8137,136 @@ function renderArchiveTab() {
     : '<p class="do-none">还没有本机档案。</p>';
 }
 
-/* ---------- 造物库（命定造物 0.2.1）渲染 ---------- */
+/* ---------- 造物库（命定造物 0.2.1 + 手机卡片排版 + 内联编辑 + MVU 收藏） ---------- */
 function zaowuCounts(t) {
   const short = { equipment: '装', item: '道', asset: '资', skill: '技', partner: '伴', background: '剧' };
   return ZAOWU_LISTS.map(k => short[k] + ((t.library && t.library[k]) || []).length).join(' ');
+}
+
+function zaowuCardHtml(kind, entry) {
+  const p = entry.payload || {};
+  const isBg = kind === 'background';
+  const isPartner = kind === 'partner';
+  const isAsset = kind === 'asset';
+  const rar = p.rarity ? (RARITY_CN[p.rarity] || p.rarity) : '';
+  const typeLabel = isPartner ? (p.race || '') : (isAsset ? (p.类型 || '') : (p.type || ''));
+  const effectMap = isAsset ? null : p.effect;
+  const effStr = effectMap && typeof effectMap === 'object' ? effectText(effectMap) : '';
+  const descText = isPartner ? (p.backgroundInfo || p.personality || '') : (isAsset ? (p.描述 || '') : (p.description || ''));
+  const isEditing = UI.state.editingZaowuId === entry.id;
+
+  const editorHtml = isEditing ? `
+    <div class="do-zw-editor" data-zw-editor="${esc(entry.id)}">
+      <div class="do-grid two">
+        <label class="do-field"><span>名称</span>
+          <input class="do-input" data-zw-ed="name" value="${esc(p.name || '')}" spellcheck="false"></label>
+        ${!isBg ? `<label class="do-field"><span>转生点费用</span>
+          <input class="do-input" data-zw-ed="cost" type="number" min="0" value="${Number(p.cost) || 0}"></label>` : ''}
+      </div>
+      <div class="do-grid two">
+        ${(!isBg && !isPartner) ? `<label class="do-field"><span>品质</span>
+          <select class="do-select" data-zw-ed="rarity">${Object.entries(RARITY_CN).map(([rk, rn]) => `<option value="${esc(rk)}"${rk === (p.rarity || 'common') ? ' selected' : ''}>${esc(rn)} (${esc(rk)})</option>`).join('')}</select></label>` : ''}
+        ${!isBg ? `<label class="do-field"><span>${isPartner ? '种族' : '类型'}</span>
+          <input class="do-input" data-zw-ed="type" value="${esc(typeLabel)}" spellcheck="false"></label>` : ''}
+      </div>
+      ${(!isBg && !isPartner && !isAsset) ? `<label class="do-field"><span>效果（名: 说明）</span>
+        <input class="do-input" data-zw-ed="effect" value="${esc(effStr)}" spellcheck="false"></label>` : ''}
+      ${isPartner ? `<div class="do-grid two">
+        <label class="do-field"><span>等级（1-25）</span>
+          <input class="do-input" data-zw-ed="level" type="number" min="1" max="25" value="${Number(p.level) || 1}"></label>
+        <label class="do-field"><span>好感度</span>
+          <input class="do-input" data-zw-ed="affinity" type="number" value="${Number(p.affinity) || 0}"></label>
+      </div>` : ''}
+      <label class="do-field"><span>${isPartner ? '背景故事' : '描述'}</span>
+        <textarea class="do-input" data-zw-ed="desc" rows="2" spellcheck="false">${esc(descText)}</textarea></label>
+      <details class="do-fold">
+        <summary>高级：直接编辑 JSON</summary>
+        <textarea class="do-textarea do-json" data-zw-ed="json" rows="5" spellcheck="false" style="min-height:130px">${esc(JSON.stringify(p, null, 2))}</textarea>
+      </details>
+      <div class="do-actions" style="margin-top:8px">
+        <button class="do-mini primary" data-act="zw-lib-save" data-kind="${esc(kind)}" data-id="${esc(entry.id)}">✓ 保存修改</button>
+        <button class="do-mini" data-act="zw-lib-cancel">取消</button>
+      </div>
+    </div>` : '';
+
+  return `
+    <div class="do-zw-card" data-zw-entry="${esc(entry.id)}">
+      <div class="do-zw-head">
+        <b class="do-zw-title">${esc(p.name || '未命名')}</b>
+        <div class="do-zw-badges">
+          ${rar ? `<em class="do-badge do-badge-base">${esc(rar)}</em>` : ''}
+          ${typeLabel ? `<em class="do-badge do-badge-custom">${esc(typeLabel)}</em>` : ''}
+          ${p.cost != null ? `<em class="do-badge do-badge-dlc">${p.cost} 点</em>` : ''}
+        </div>
+      </div>
+      ${effStr ? `<div class="do-zw-meta">${esc(effStr)}</div>` : ''}
+      ${descText ? `<div class="do-zw-desc">${esc(descText)}</div>` : ''}
+      <div class="do-zw-acts">
+        <button class="do-mini primary" data-act="zw-lib-edit" data-kind="${esc(kind)}" data-id="${esc(entry.id)}">${isEditing ? '收起编辑' : '✏️ 编辑'}</button>
+        <button class="do-mini danger" data-act="zw-lib-del" data-kind="${esc(kind)}" data-id="${esc(entry.id)}">删除</button>
+      </div>
+      ${editorHtml}
+    </div>`;
+}
+
+function renderMvuSection() {
+  if (!UI.root) return;
+  const stEl = UI.root.querySelector('[data-mvu-status]');
+  const listEl = UI.root.querySelector('[data-mvu-list]');
+  if (!listEl) return;
+
+  if (!UI.state.mvuStatData && typeof getCurrentStatData === 'function') {
+    const res = getCurrentStatData();
+    if (res && res.ok) {
+      UI.state.mvuStatData = res.statData;
+      UI.state.mvuSource = res.source || 'live';
+    }
+  }
+
+  const sd = UI.state.mvuStatData;
+  const grouped = (sd && typeof extractMvuCollectibles === 'function') ? extractMvuCollectibles(sd) : null;
+  const totalCount = grouped ? MVU_BOOKMARK_KINDS.reduce((s, k) => s + (grouped[k] || []).length, 0) : 0;
+
+  if (stEl) {
+    stEl.textContent = sd ? `已读取 (${UI.state.mvuSource || 'MVU'}) · 共 ${totalCount} 项` : '未检测到状态栏变量';
+  }
+
+  UI.root.querySelectorAll('[data-mvu-kind]').forEach(btn => {
+    const k = btn.dataset.mvuKind;
+    const cnt = grouped && grouped[k] ? grouped[k].length : 0;
+    btn.classList.toggle('on', k === UI.state.mvuKind);
+    btn.textContent = `${ZAOWU_LABELS[k] || k}(${cnt})`;
+  });
+
+  if (!sd || !grouped) {
+    listEl.innerHTML = '<p class="do-none">当前聊天未检测到 MVU <code>stat_data</code>；进入带状态栏的对话后点「读取当前状态栏」即可收藏。</p>';
+    return;
+  }
+
+  const items = grouped[UI.state.mvuKind] || [];
+  listEl.innerHTML = items.length
+    ? items.map(it => {
+      const p = it.payload || {};
+      const rar = p.rarity ? (RARITY_CN[p.rarity] || p.rarity) : '';
+      const typeLabel = p.type || p.类型 || p.race || '';
+      const desc = p.description || p.描述 || p.backgroundInfo || '';
+      return `
+        <div class="do-zw-card">
+          <div class="do-zw-head">
+            <b class="do-zw-title">${esc(it.name)}</b>
+            <div class="do-zw-badges">
+              ${rar ? `<em class="do-badge do-badge-base">${esc(rar)}</em>` : ''}
+              ${typeLabel ? `<em class="do-badge do-badge-custom">${esc(typeLabel)}</em>` : ''}
+              ${p.cost != null ? `<em class="do-badge do-badge-dlc">${p.cost} 点</em>` : ''}
+            </div>
+          </div>
+          ${desc ? `<div class="do-zw-desc">${esc(desc)}</div>` : ''}
+          <div class="do-zw-acts">
+            <button class="do-mini ${it.collected ? '' : 'primary'}" data-act="mvu-collect" data-kind="${esc(UI.state.mvuKind)}" data-name="${esc(it.name)}"${it.collected ? ' disabled' : ''}>${it.collected ? '✓ 已在造物库' : '⭐ 收藏到造物库'}</button>
+          </div>
+        </div>`;
+    }).join('')
+    : `<p class="do-none">当前状态栏没有可收藏的${ZAOWU_LABELS[UI.state.mvuKind] || ''}。</p>`;
 }
 
 async function renderZaowuSubTab() {
@@ -7146,14 +8278,17 @@ async function renderZaowuSubTab() {
   if (!zwList || !libList) return;
 
   const st = zaowuStatus();
-  const rt = typeof getZaowuRuntimeStatus === 'function' ? getZaowuRuntimeStatus() : { active: false, iframeCount: 0, tookOverLegacy: false };
+  const rt = typeof getZaowuRuntimeStatus === 'function' ? getZaowuRuntimeStatus() : { active: false, iframeCount: 0, statusBarCount: 0, tookOverLegacy: false };
   if (statusEl) {
-    statusEl.textContent = st.ok
-      ? `已连接 · ${st.count} 模板 / ${st.libraryCount} 条目${rt.iframeCount ? ' · 已挂开局页' : ''}`
-      : st.reason;
+    const tags = [
+      st.ok ? `已连接 · ${st.count} 模板 / ${st.libraryCount} 条目` : st.reason,
+      rt.iframeCount ? '已挂开局页' : '',
+      rt.statusBarCount ? `已挂状态栏(${rt.statusBarCount})` : '',
+    ].filter(Boolean);
+    statusEl.textContent = tags.join(' · ');
   }
   if (hintEl && rt.tookOverLegacy) {
-    hintEl.textContent = '检测到旧版「命定造物 0.2.1」独立脚本并已安全接管；建议在酒馆助手脚本库关闭旧副本以防重复加载。';
+    hintEl.textContent = '检测到旧版「命定造物」独立脚本并已安全接管；建议在酒馆助手脚本库关闭旧副本，已开启开局页编辑与 MVU 状态栏收藏。';
   }
 
   UI.root.querySelectorAll('[data-zw-kind]').forEach(btn => {
@@ -7168,21 +8303,7 @@ async function renderZaowuSubTab() {
   const q = UI.state.zwSearch.trim().toLowerCase();
   const filtered = entries.filter(e => !q || JSON.stringify(e.payload).toLowerCase().includes(q));
   libList.innerHTML = filtered.length
-    ? filtered.map(e => {
-      const p = e.payload;
-      const meta = [
-        p.rarity ? (RARITY_CN[p.rarity] || p.rarity) : '',
-        p.type || p.类型 || p.race || '',
-        p.cost != null ? (p.cost + ' 点') : '',
-        p.description || p.描述 || p.backgroundInfo || '',
-      ].filter(Boolean).join(' · ').slice(0, 90);
-      return `<div class="do-row">
-        <div class="do-row-main"><b>${esc(p.name)}</b><span>${esc(meta)}</span></div>
-        <div class="do-row-acts">
-          <button class="do-mini danger" data-act="zw-lib-del" data-kind="${esc(UI.state.zwKind)}" data-id="${esc(e.id)}">删除</button>
-        </div>
-      </div>`;
-    }).join('')
+    ? filtered.map(e => zaowuCardHtml(UI.state.zwKind, e)).join('')
     : `<p class="do-none">${esc(libRes.ok ? '该分类暂无自定义条目。' : libRes.reason)}</p>`;
 
   const templates = libRes.templates || [];
@@ -7197,17 +8318,20 @@ async function renderZaowuSubTab() {
         </div>
       </div>`).join('')
     : `<p class="do-none">${esc(libRes.ok ? '还没存过开局模板。' : libRes.reason)}</p>`;
+
+  renderMvuSection();
 }
 
 function renderAll(b) {
   UI.state.bundle = b;
-  UI.state.edited = '';
+  renderRollPreview(b);
   renderSheet(b);
-  renderOpening(b);
-  const foot = UI.root.querySelector('[data-foot-seed]');
+  const foot = UI.root.querySelector('[data-foot-info]');
   if (foot) {
-    foot.textContent = 'seed ' + (b.seed || '—');
-    foot.title = '同种子可复现';
+    const binding = typeof getCardBinding === 'function' ? getCardBinding() : null;
+    foot.textContent = (binding && binding.inHost && binding.effectiveCharName)
+      ? `绑定卡：${binding.effectiveCharName}`
+      : '命定之诗与黄昏之歌 v4.3';
   }
 }
 
@@ -7215,40 +8339,30 @@ async function doGenerate() {
   if (UI.state.busy) return;
   setBusy(true, '正在掷骰…');
   const opts = readOptions();
-  if (!opts.seed) opts.seed = Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
   const b = generateOpening(opts);
   fillOptionsFromBundle(b);
   renderAll(b);
   switchTab('sheet');
   setBusy(false);
-
-  if (llmConfig.polishOpening && getProviderInfo().id !== 'none') {
-    toast('正在让模型润色开场白…', 4000);
-    const out = await polishOpening(b);
-    if (out.ok) {
-      UI.state.edited = out.text;
-      renderOpening(b);
-      switchTab('opening');
-      toast('模型润色完成（已过校验）');
-    } else {
-      toast('润色失败，保留本地版：' + out.reason, 4200);
-    }
-  }
 }
 
-function currentText() {
-  const ta = UI.root.querySelector('[data-open-text]');
-  return ta ? ta.value.trim() : '';
-}
-
-function sendToInput(text) {
-  const hostDoc = typeof getHostDocument === 'function' ? getHostDocument() : document;
-  const ta = (hostDoc && hostDoc.querySelector('#send_textarea')) || document.querySelector('#send_textarea');
-  if (!ta) return false;
-  ta.value = text;
-  ta.dispatchEvent(new Event('input', { bubbles: true }));
-  ta.focus();
-  return true;
+function doRollProfile(mode) {
+  const opts = readOptions();
+  opts.rollPoints = mode === 'attrs_and_points';
+  opts.mode = mode === 'profile' ? 'profile' : 'attrs';
+  const cur = UI.state.bundle;
+  const next = typeof rollCharacterProfile === 'function'
+    ? rollCharacterProfile(cur, opts)
+    : generateOpening(opts);
+  fillOptionsFromBundle(next);
+  renderAll(next);
+  if (UI.state.tab === 'edit') renderEdit(next);
+  const h = next.hero;
+  const sumStr = ATTR_KEYS.map(k => k.slice(0, 1) + h.attrs[k]).join(' ');
+  const msg = mode === 'profile'
+    ? `已 Roll 角色设定与属性：${sumStr}`
+    : (opts.rollPoints ? `已 Roll 转生点（${h.reincarnationPoints}）与五维：${sumStr}` : `已按规则重掷五维：${sumStr}`);
+  toast(msg, 2800);
 }
 
 function download(name, text) {
@@ -7287,11 +8401,11 @@ async function onAction(act, el) {
   const b = UI.state.bundle;
   switch (act) {
     case 'close': closePanel(); break;
-    case 'reroll-seed': {
-      UI.root.querySelector('#do-seed').value = Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
-      break;
-    }
     case 'generate': doGenerate(); break;
+    case 'roll-profile': doRollProfile('profile'); break;
+    case 'roll-attrs': doRollProfile('attrs'); break;
+    case 'roll-points': doRollProfile('attrs_and_points'); break;
+    case 'goto-sheet': switchTab('sheet'); break;
     case 'goto-lore': switchTab('api'); break;
     case 'ai-gen-opening': {
       if (getProviderInfo().id === 'none') { toast('请先在「接口」页选好酒馆主 API 或填写 OpenAI 接口'); switchTab('api'); break; }
@@ -7307,7 +8421,7 @@ async function onAction(act, el) {
     }
     case 'copy-yaml': if (b) copy(toYaml(b), 'stat_data YAML 已复制'); break;
     case 'copy-entry': if (b) copy(JSON.stringify(toWorldEntry(b), null, 2), '世界书条目已复制'); break;
-    case 'download': if (b) download(`命定开局-${b.world.city || '开局'}-${b.seed}.json`, toBundleJson(b)); break;
+    case 'download': if (b) download(`命定开局-${b.world.city || '开局'}.json`, toBundleJson(cleanBundle(b))); break;
     case 'apply': {
       if (!b) break;
       const r = await injectStatData(buildStatData(b));
@@ -7317,35 +8431,6 @@ async function onAction(act, el) {
         toast(r.reason + '；已复制 YAML 兜底', 4200);
         copy(toYaml(b), 'stat_data YAML 已复制');
       }
-      break;
-    }
-    case 'inject-opening': {
-      if (!b) break;
-      const r = await injectOpening(b);
-      if (r.ok) { toast('开场消息已写入，变量已注入', 3200); closePanel(); }
-      else toast(r.reason, 4200);
-      break;
-    }
-    case 'copy-opening': {
-      if (!b) break;
-      copy(currentText() + '\n\n' + (b.opening.options || []).map((o, i) => `${i + 1}. ${o}`).join('\n'), '开场白已复制');
-      break;
-    }
-    case 'send-input': {
-      const text = currentText();
-      if (!text) break;
-      if (sendToInput(text)) { toast('已填进输入框'); closePanel(); }
-      else { copy(text, '没有找到输入框，已复制'); }
-      break;
-    }
-    case 'reset-opening': if (b) { UI.state.edited = ''; renderOpening(b); toast('已恢复本地版'); } break;
-    case 'polish': {
-      if (!b) break;
-      if (getProviderInfo().id === 'none') { toast('先在「接口」里配置模型或切到酒馆主 API'); switchTab('api'); break; }
-      toast('正在润色…', 4000);
-      const out = await polishOpening(b);
-      if (out.ok) { UI.state.edited = out.text; renderOpening(b); toast('润色完成'); }
-      else toast('失败：' + out.reason, 4000);
       break;
     }
 
@@ -7516,14 +8601,115 @@ async function onAction(act, el) {
       });
       break;
     }
+    case 'zw-lib-edit': {
+      const id = (el && el.dataset.id) || '';
+      UI.state.editingZaowuId = UI.state.editingZaowuId === id ? '' : id;
+      renderZaowuSubTab();
+      break;
+    }
+    case 'zw-lib-cancel': {
+      UI.state.editingZaowuId = '';
+      renderZaowuSubTab();
+      break;
+    }
+    case 'zw-lib-save': {
+      const kind = el && el.dataset.kind;
+      const id = el && el.dataset.id;
+      const edBox = UI.root.querySelector(`[data-zw-editor="${CSS.escape(id)}"]`);
+      if (!edBox) break;
+      const libRes = await zaowuListLibrary();
+      const hit = ((libRes.library && libRes.library[kind]) || []).find(x => x.id === id);
+      if (!hit) { toast('找不到原条目'); break; }
+      const jsonFold = edBox.querySelector('details.do-fold');
+      const jsonTa = edBox.querySelector('[data-zw-ed="json"]');
+      let next = cloneJson(hit.payload || {});
+      try {
+        if (jsonFold && jsonFold.open && jsonTa) {
+          next = JSON.parse(jsonTa.value);
+        } else {
+          const val = k => {
+            const x = edBox.querySelector(`[data-zw-ed="${k}"]`);
+            return x ? x.value : undefined;
+          };
+          const nm = (val('name') || '').trim();
+          if (nm) next.name = nm;
+          if (kind !== 'background' && val('cost') !== undefined) next.cost = Math.max(0, Number(val('cost')) || 0);
+          if (kind !== 'background' && kind !== 'partner' && val('rarity')) next.rarity = val('rarity');
+          if (val('type') !== undefined) {
+            const tv = val('type').trim();
+            if (kind === 'partner') next.race = tv || next.race || '人类';
+            else if (kind === 'asset') next.类型 = tv || next.类型 || '不动产';
+            else next.type = tv || next.type || '杂项';
+          }
+          if (val('effect') !== undefined && kind !== 'partner' && kind !== 'asset' && kind !== 'background') {
+            next.effect = parseEffect(val('effect'));
+          }
+          if (kind === 'partner') {
+            if (val('level') !== undefined) next.level = Math.max(1, Math.min(25, Number(val('level')) || 1));
+            if (val('affinity') !== undefined) next.affinity = Number(val('affinity')) || 0;
+            if (val('desc') !== undefined) next.backgroundInfo = val('desc');
+          } else if (kind === 'asset') {
+            if (val('desc') !== undefined) next.描述 = val('desc');
+          } else {
+            if (val('desc') !== undefined) next.description = val('desc');
+          }
+        }
+        const r = await zaowuUpdateLibraryEntry(kind, id, next);
+        if (r.ok) {
+          UI.state.editingZaowuId = '';
+          toast('已保存修改：' + next.name, 2600);
+          renderZaowuSubTab();
+        } else {
+          toast('保存失败：' + r.reason, 3600);
+        }
+      } catch (e) {
+        toast('格式错误：' + (e && e.message ? e.message : e), 3600);
+      }
+      break;
+    }
     case 'zw-lib-del': {
       const kind = el && el.dataset.kind;
       const id = el && el.dataset.id;
       confirmTwice('zw-lib:' + id, el, '再点删', async () => {
         const r = await zaowuRemoveLibraryEntry(kind, id);
+        if (UI.state.editingZaowuId === id) UI.state.editingZaowuId = '';
         toast(r.ok ? '已从自定义库移除' : r.reason, 2600);
         renderZaowuSubTab();
       });
+      break;
+    }
+    case 'mvu-refresh': {
+      const r = typeof getCurrentStatData === 'function' ? getCurrentStatData() : { ok: false, reason: '不支持读取状态栏' };
+      if (r.ok) {
+        UI.state.mvuStatData = r.statData;
+        UI.state.mvuSource = r.source || 'MVU';
+        toast('已读取当前 MVU 状态栏', 2200);
+      } else {
+        UI.state.mvuStatData = null;
+        UI.state.mvuSource = '';
+        toast(r.reason, 3200);
+      }
+      renderMvuSection();
+      break;
+    }
+    case 'mvu-collect': {
+      const kind = el && el.dataset.kind;
+      const name = el && el.dataset.name;
+      const sd = UI.state.mvuStatData;
+      if (!sd) { toast('请先读取状态栏'); break; }
+      const item = (extractMvuCollectibles(sd)[kind] || []).find(x => x.name === name);
+      if (!item) { toast('找不到该条目'); break; }
+      const r = await collectMvuItemToZaowu(kind, item.name, item.raw);
+      toast(r.ok ? (r.added ? `已收藏到「自定义${ZAOWU_LABELS[kind]}」：${item.name}` : r.reason) : r.reason, 2800);
+      renderZaowuSubTab();
+      break;
+    }
+    case 'mvu-collect-all': {
+      const sd = UI.state.mvuStatData;
+      if (!sd) { toast('请先读取状态栏'); break; }
+      const r = await collectMvuCategoryAll(UI.state.mvuKind, sd);
+      toast(r.ok ? `已收藏 ${r.added} 条（跳过重复 ${r.skipped} 条）` : r.reason, 3000);
+      renderZaowuSubTab();
       break;
     }
     case 'ai-forge-item': {
@@ -7629,7 +8815,14 @@ async function onAction(act, el) {
     }
     case 'edit-apply-json': applyEditJson(); break;
 
-    /* ----- 世界书勾选与方案保存 ----- */
+    /* ----- 世界书绑定卡、勾选与方案保存 ----- */
+    case 'lore-bind-current': {
+      if (typeof unbindCard === 'function') unbindCard();
+      await renderLoreTab();
+      const bnd = typeof getCardBinding === 'function' ? getCardBinding() : null;
+      toast(bnd && bnd.effectiveCharName ? `已绑定当前卡「${bnd.effectiveCharName}」（${bnd.allowedBooks.length} 本书）` : '已切回跟随当前角色卡', 2800);
+      break;
+    }
     case 'lore-save': saveLoreManualAndBudget(); break;
     case 'lore-refresh': renderLoreTab(); break;
     case 'lore-recommend': {
@@ -7787,11 +8980,12 @@ function openPanel(tab) {
   document.body.classList.add('do-open-body');
   if (tab) switchTab(tab);
   if (!UI.state.bundle) {
-    const b = generateOpening({ seed: Date.now().toString(36) });
+    const b = generateOpening({ talent: 'cs_putong' });
     fillOptionsFromBundle(b);
     renderAll(b);
+  } else {
+    renderRollPreview(UI.state.bundle);
   }
-  setTimeout(() => { const s = UI.root.querySelector('#do-seed'); if (s && !UI.state.bundle) s.focus(); }, 30);
 }
 
 function closePanel() {
@@ -7873,7 +9067,14 @@ function mountUI() {
     const zwKindEl = ev.target.closest('[data-zw-kind]');
     if (zwKindEl) {
       UI.state.zwKind = zwKindEl.dataset.zwKind;
+      UI.state.editingZaowuId = '';
       renderZaowuSubTab();
+      return;
+    }
+    const mvuKindEl = ev.target.closest('[data-mvu-kind]');
+    if (mvuKindEl) {
+      UI.state.mvuKind = mvuKindEl.dataset.mvuKind;
+      renderMvuSection();
       return;
     }
   });
@@ -7891,7 +9092,19 @@ function mountUI() {
     }
   });
 
-  holder.addEventListener('change', ev => {
+  holder.addEventListener('change', async ev => {
+    if (ev.target.matches('[data-lore-bind-char]')) {
+      const selEl = ev.target;
+      const key = selEl.value;
+      const text = selEl.options[selEl.selectedIndex] ? selEl.options[selEl.selectedIndex].textContent.split('·')[0].trim() : '';
+      if (typeof bindCard === 'function') bindCard(key, key ? text : '');
+      await renderLoreTab();
+      return;
+    }
+    if (ev.target.matches('[data-lock-attr]')) {
+      UI.state.lockedAttrs[ev.target.dataset.lockAttr] = !!ev.target.checked;
+      return;
+    }
     if (ev.target.matches('[data-lore-book]')) {
       LORE_UI.book = ev.target.value;
       saveLoreState({ book: LORE_UI.book });
@@ -7925,9 +9138,6 @@ function mountUI() {
   });
 
   UI.els.backdrop.addEventListener('click', closePanel);
-  holder.querySelector('[data-pane="opening"]').addEventListener('input', ev => {
-    if (ev.target.matches('[data-open-text]')) UI.state.edited = ev.target.value;
-  });
   document.addEventListener('keydown', ev => {
     if (ev.key === 'Escape' && !UI.els.panel.hidden) closePanel();
   });
@@ -8058,17 +9268,6 @@ function registerNews(board, field, templates) {
 async function generate(opts) {
   const bundle = generateOpening(opts || {});
   emit('generate', bundle);
-  if (llmConfig.polishOpening && getProviderInfo().id !== 'none') {
-    const out = await polishOpening(bundle);
-    if (out.ok) {
-      bundle.opening.localText = bundle.opening.text;
-      bundle.opening.text = out.text;
-      bundle.opening.polished = true;
-      emit('polish', { bundle, text: out.text });
-    } else {
-      bundle.opening.polishError = out.reason;
-    }
-  }
   if (UI.root) renderAll(bundle);
   return bundle;
 }
@@ -8079,21 +9278,24 @@ const DestinyOpening = {
   seedSalt: 'destiny-opening',
 
   /* 数据 */
-  pools: { RACES, REGIONS, ORIGINS, TALENTS, HOOKS, SKILLS, WEAPONS, ARMORS, ITEMS, NEWS, MISSIONS },
+  pools: { RACES, REGIONS, ORIGINS, TALENTS, CUSTOM_START_TALENT_LIST, HOOKS, SKILLS, WEAPONS, ARMORS, ITEMS, NEWS, MISSIONS },
   rules: RULES,
   registerRace, registerRegion, registerOrigin, registerHook, registerNews,
 
-  /* 生成 */
+  /* 生成与按规则 Roll 属性/设定 */
   generate,
   generateSync: generateOpening,
+  rollCharacterProfile,
+  rollReincarnationPoints,
+  calcCustomStartCost,
+  resolveTalentSpec,
   buildStatData, toYaml, toWorldEntry, toOpeningText, buildPrompt, validate: validateBundle,
 
   /* 模型接口与 AI 生成 */
-  setProvider, getProvider: getProviderInfo, complete, polishOpening, testLLM, checkOpeningText,
+  setProvider, getProvider: getProviderInfo, complete, testLLM, checkOpeningText,
   setLLM: saveLLMConfig, getLLM: getLLMConfig, loadLLM: loadLLMConfig,
   getLastLlmError,
   ai: {
-    polishOpening,
     generateFullOpening: generateFullOpeningWithAI,
     forgeItem: forgeZaowuItemWithAI,
     generatePartner: generatePartnerWithAI,
@@ -8110,7 +9312,7 @@ const DestinyOpening = {
     load: loadPromptOverrides,
   },
 
-  /* 分世界书 × 条目前缀自动分类 + 每轮选择方案保存 */
+  /* 分世界书 × 条目前缀自动分类 + 绑定卡过滤 + 每轮选择方案保存 */
   lore: {
     list: listLorebooks,
     info: getLoreInfo,
@@ -8125,6 +9327,13 @@ const DestinyOpening = {
     setBudget: setLoreBudget,
     state: getLoreState,
     load: loadLoreState,
+    binding: {
+      get: getCardBinding,
+      bind: bindCard,
+      unbind: unbindCard,
+      listChars: listHostCharacters,
+      books: getBoundCharWorldbooks,
+    },
     profiles: {
       list: listLoreProfiles,
       save: saveLoreProfile,
@@ -8211,6 +9420,14 @@ const DestinyOpening = {
       status: getZaowuRuntimeStatus,
       activeEnhancer: getActiveCustomStartEnhancer,
       helpers: zaowuRuntimeHelpers,
+    },
+    mvu: {
+      statData: getCurrentStatData,
+      list: extractMvuCollectibles,
+      collect: collectMvuItemToZaowu,
+      collectCategory: collectMvuCategoryAll,
+      isCollected: isMvuItemCollected,
+      toZaowu: mvuItemToZaowu,
     },
   },
 
