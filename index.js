@@ -27,8 +27,8 @@ const VERSION = '2.6.0';
 const CUSTOM_START_DEFAULT_ASSET_BASE = 'https://cdn.poem-of-destiny.com/assets/1.2.5/frontend';
 const CUSTOM_START_MIN_COSTS = {
   item: { common: 5, uncommon: 20, rare: 35, epic: 80, legendary: 150, mythic: 300, only: 666, system: 666 },
-  asset: { common: 100, uncommon: 180, rare: 350, epic: 700, legendary: 1300, mythic: 2200, only: 666, system: 666 },
-  partnerByTier: [100, 213, 456, 2678, 4642, 8318, 9999],
+  asset: { common: 5, uncommon: 20, rare: 35, epic: 80, legendary: 150, mythic: 300, only: 666, system: 666 },
+  partnerByTier: [5, 20, 35, 80, 150, 300, 666],
 };
 
 const ERA = { name: '复兴纪元', year: 488 };
@@ -5392,10 +5392,20 @@ function checkZaowuBundle(data) {
 }
 
 /* ---------- 3. 命定造物 0.2.1 六类库核心算法（x / S / L / E / 解除） ---------- */
+function normalizeLibraryCost(kind, payload) {
+  if (!isPlainObject(payload)) return payload;
+  if ((kind === 'asset' || kind === 'partner') && typeof getLowestRarityCost === 'function') {
+    return Object.assign({}, payload, { cost: getLowestRarityCost(kind, payload) });
+  }
+  return payload;
+}
+
 function addPayloadToLibrary(library, kind, payload) {
-  if (!ZAOWU_LISTS.includes(kind) || !checkZaowuPayload(kind, payload)) return false;
-  if (library[kind].some(e => payloadEquals(e.payload, payload))) return false;
-  library[kind].unshift({ id: uid(kind + ':' + payload.name), payload: cloneJson(payload) });
+  if (!ZAOWU_LISTS.includes(kind)) return false;
+  const p = normalizeLibraryCost(kind, payload);
+  if (!checkZaowuPayload(kind, p)) return false;
+  if (library[kind].some(e => payloadEquals(e.payload, p))) return false;
+  library[kind].unshift({ id: uid(kind + ':' + p.name), payload: cloneJson(p) });
   return true;
 }
 
@@ -5449,7 +5459,7 @@ async function zaowuListLibrary() {
 
 async function zaowuAddLibraryEntry(kind, payload) {
   if (!ZAOWU_LISTS.includes(kind)) return { ok: false, reason: '未知分类：' + kind };
-  const p = cloneJson(payload);
+  const p = normalizeLibraryCost(kind, cloneJson(payload));
   if (p && typeof p === 'object') p.isCustom = true;
   if (!checkZaowuPayload(kind, p)) return { ok: false, reason: '条目字段不合命定造物校验规则' };
   try {
@@ -5480,7 +5490,7 @@ async function zaowuRemoveLibraryEntry(kind, id) {
 
 async function zaowuUpdateLibraryEntry(kind, id, payload) {
   if (!ZAOWU_LISTS.includes(kind)) return { ok: false, reason: '未知分类：' + kind };
-  const p = cloneJson(payload);
+  const p = normalizeLibraryCost(kind, cloneJson(payload));
   if (p && typeof p === 'object') p.isCustom = true;
   if (!checkZaowuPayload(kind, p)) return { ok: false, reason: '条目字段不合命定造物校验规则' };
   try {
@@ -5667,12 +5677,15 @@ function skillToZaowu(name, s, seed) {
 function partnerToZaowu(name, npc, bundle) {
   const a = npc.属性 || {};
   const lv = Math.max(1, Math.min(25, Number(npc.等级) || 1));
+  const lifeLevel = TIER_LABEL[Math.min(6, Math.max(0, Math.ceil(lv / 4) - 1))];
   const savedCost = bundle && bundle._assembledCosts && bundle._assembledCosts.partner && bundle._assembledCosts.partner[name];
   return {
     name,
-    cost: npc.cost != null ? Number(npc.cost) : (savedCost != null ? Number(savedCost) : 0),
+    cost: typeof getLowestRarityCost === 'function'
+      ? getLowestRarityCost('partner', { lifeLevel, level: lv })
+      : (npc.cost != null ? Number(npc.cost) : (savedCost != null ? Number(savedCost) : 0)),
     race: npc.种族 || (bundle && bundle.hero && bundle.hero.raceName) || '人类',
-    lifeLevel: TIER_LABEL[Math.min(6, Math.max(0, Math.ceil(lv / 4) - 1))],
+    lifeLevel,
     level: lv,
     affinity: Number(npc.好感度) || 0,
     attributes: {
@@ -5736,7 +5749,10 @@ function toZaowuLibrary(bundle) {
     library.skill.push({ id: uid(seed + 'sk' + name), payload: skillToZaowu(name, s, seed), isCustom: true });
   });
   Object.entries(bundle.hero.assets || {}).forEach(([name, a]) => {
-    const p = Object.assign({ name }, cloneJson(a), { isCustom: true });
+    const p = Object.assign({ name }, cloneJson(a), {
+      cost: typeof getLowestRarityCost === 'function' ? getLowestRarityCost('asset', a) : (Number(a.cost) || 0),
+      isCustom: true,
+    });
     if (checkZaowuPayload('asset', p)) {
       library.asset.push({ id: uid(seed + 'as' + name), payload: p, isCustom: true });
     }
@@ -5951,7 +5967,7 @@ const MVU_BOOKMARK_COSTS = {
   common: 20, uncommon: 50, rare: 120, epic: 260,
   legendary: 500, mythic: 800, only: 1000, system: 1000,
 };
-const MVU_PARTNER_COSTS = [50, 100, 180, 280, 400, 500, 650];
+const MVU_PARTNER_COSTS = [5, 20, 35, 80, 150, 300, 666];
 
 function normalizeMvuRarity(raw) {
   const s = String(raw || '').trim();
@@ -6179,21 +6195,21 @@ function getLowestRarityCost(kind, payloadOrRarity) {
     ? CUSTOM_START_MIN_COSTS
     : {
         item: { common: 5, uncommon: 20, rare: 35, epic: 80, legendary: 150, mythic: 300, only: 666, system: 666 },
-        asset: { common: 100, uncommon: 180, rare: 350, epic: 700, legendary: 1300, mythic: 2200, only: 666, system: 666 },
-        partnerByTier: [100, 213, 456, 2678, 4642, 8318, 9999],
+        asset: { common: 5, uncommon: 20, rare: 35, epic: 80, legendary: 150, mythic: 300, only: 666, system: 666 },
+        partnerByTier: [5, 20, 35, 80, 150, 300, 666],
       };
   if (kind === 'partner') {
     const tier = typeof payloadOrRarity === 'number'
       ? Math.min(7, Math.max(1, Math.round(payloadOrRarity)))
       : resolvePartnerTierFromPayload(isPlainObject(payloadOrRarity) ? payloadOrRarity : { lifeLevel: String(payloadOrRarity || '') });
-    return table.partnerByTier[tier - 1] != null ? table.partnerByTier[tier - 1] : 100;
+    return table.partnerByTier[tier - 1] != null ? table.partnerByTier[tier - 1] : 5;
   }
   const rawRarity = isPlainObject(payloadOrRarity)
     ? (payloadOrRarity.rarity || payloadOrRarity.品质)
     : payloadOrRarity;
   const rarity = normalizeMvuRarity(rawRarity);
   const map = kind === 'asset' ? table.asset : table.item;
-  return map[rarity] != null ? map[rarity] : (kind === 'asset' ? 100 : 5);
+  return map[rarity] != null ? map[rarity] : 5;
 }
 
 function normalizeMiniEntriesList(arr, defaultType) {
@@ -7645,7 +7661,7 @@ class FoeAiStudioModal {
       body.append(this.makeField('品质与最低档转生点消耗', sel));
     } else if (st.target === 'partner') {
       const sel = foeEl(doc, 'select', 'foe-input');
-      const byTier = typeof CUSTOM_START_MIN_COSTS !== 'undefined' ? CUSTOM_START_MIN_COSTS.partnerByTier : [100, 213, 456, 2678, 4642, 8318, 9999];
+      const byTier = typeof CUSTOM_START_MIN_COSTS !== 'undefined' ? CUSTOM_START_MIN_COSTS.partnerByTier : [5, 20, 35, 80, 150, 300, 666];
       for (let t = 1; t <= 7; t++) {
         const o = foeEl(doc, 'option', '', `${TIER_LABEL[t - 1]} · ${byTier[t - 1]} 点`);
         o.value = String(t);
@@ -8100,7 +8116,7 @@ const FOE_STYLE_TEXT = `
 .foe-bg-ai-head label { margin-bottom:0; }
 @media (max-width:768px) {
   .header-controls .control-buttons { flex-wrap:wrap; gap:6px; }
-  .foe-template-button, .foe-forge-button, .foe-ai-button, .foe-seventh-button { min-height:38px; padding:6px 10px; font-size:.85rem; }
+  .foe-template-button, .foe-forge-button, .foe-ai-button { min-height:38px; padding:6px 10px; font-size:.85rem; }
   .foe-overlay { padding:8px; }
   .foe-dialog { max-height:95vh; width:96vw; }
   .foe-dialog-body, .foe-dialog-header, .foe-dialog-footer { padding:12px 14px; }
@@ -8235,7 +8251,7 @@ class FatedOpeningEnhancer {
     if (this.aiStudio) this.aiStudio.open(tab, target);
   }
 
-  /* ---------- 第七层级：在原版界面一键生成 Lv.25 + 待命补写登神长阶 ---------- */
+  /* ---------- 第七层级：内部兼容入口（原版顶部「七阶」按钮已于 v2.6.0 移除，面板改用「⚡ 只注入登神长阶」） ---------- */
   generateSeventhTierInCustomStart(opts) {
     opts = opts || {};
     const ch = this.character && this.character.character;
@@ -8591,17 +8607,6 @@ class FatedOpeningEnhancer {
         const anchor = headerBtns.querySelector('.foe-template-button') || sample;
         if (anchor) anchor.after(this.ownedNode(foeCopyVueLook(forgeBtn, sample)));
         else headerBtns.append(this.ownedNode(forgeBtn));
-      }
-      if (!headerBtns.querySelector('.foe-seventh-button')) {
-        const seventhBtn = foeBtn(this.doc, '', () => {
-          const r = this.generateSeventhTierInCustomStart();
-          if (!r.ok) this.notice(r.reason, 'warning');
-        }, 'foe-seventh-button');
-        seventhBtn.append(foeIcon(this.doc, 'fa-crown'), foeEl(this.doc, 'span', 'button-text', '七阶'));
-        seventhBtn.title = '一键把当前自定义开局设为 Lv.25 合规第七层级（硬顶20），并在踏上旅程后自动补写登神长阶';
-        const anchor = headerBtns.querySelector('.foe-forge-button') || sample;
-        if (anchor) anchor.after(this.ownedNode(foeCopyVueLook(seventhBtn, sample)));
-        else headerBtns.append(this.ownedNode(seventhBtn));
       }
     }
 
@@ -11344,6 +11349,12 @@ function spliceZaowuIntoBundle(bundle, kind, payload, opts) {
   const entryId = opts.id != null ? String(opts.id) : '';
   const refs = b._zaowuRefs;
   let key = name;
+  // 所有可计费造物在拼入时都按当前品质/层级的最低档落价，避免库里的旧费用带进开局。
+  const priced = (kind === 'equipment' || kind === 'skill' || kind === 'item' || kind === 'asset' || kind === 'partner')
+    ? Object.assign({}, payload, {
+      cost: typeof getLowestRarityCost === 'function' ? getLowestRarityCost(kind, payload) : (Number(payload.cost) || 0),
+    })
+    : payload;
 
   if (kind === 'equipment' || kind === 'skill' || kind === 'item' || kind === 'asset' || kind === 'partner') {
     const map = zaowuBundleMap(b, kind);
@@ -11364,24 +11375,24 @@ function spliceZaowuIntoBundle(bundle, kind, payload, opts) {
   }
 
   if (kind === 'equipment') {
-    const map = zaowuEntryToStatMap([payload], 'equipment');
+    const map = zaowuEntryToStatMap([priced], 'equipment');
     b.hero.equipment[key] = map[name];
   } else if (kind === 'skill') {
-    const map = zaowuEntryToStatMap([payload], 'skill');
+    const map = zaowuEntryToStatMap([priced], 'skill');
     b.hero.skills[key] = map[name];
   } else if (kind === 'item') {
-    const map = zaowuEntryToStatMap([payload], 'item');
+    const map = zaowuEntryToStatMap([priced], 'item');
     b.hero.backpack[key] = map[name];
   } else if (kind === 'asset') {
-    const map = zaowuEntryToStatMap([payload], 'asset');
+    const map = zaowuEntryToStatMap([priced], 'asset');
     b.hero.assets[key] = map[name];
   } else if (kind === 'partner') {
-    const rel = zaowuPartnerToRelation(payload);
+    const rel = zaowuPartnerToRelation(priced);
     b.relations[key] = rel;
-    if (payload.cost != null) {
+    if (priced.cost != null) {
       b._assembledCosts = isPlainObject(b._assembledCosts) ? b._assembledCosts : {};
       b._assembledCosts.partner = isPlainObject(b._assembledCosts.partner) ? b._assembledCosts.partner : {};
-      b._assembledCosts.partner[key] = Number(payload.cost) || 0;
+      b._assembledCosts.partner[key] = Number(priced.cost) || 0;
     }
   } else if (kind === 'background') {
     b.background = {
@@ -11873,6 +11884,10 @@ function buildPanelHtml() {
               <input type="checkbox" data-ai-learn-native checked>
               <span>读取原版自定义开局内置预设与基础设定表供 AI 学习</span>
             </label>
+            <label class="do-check">
+              <input type="checkbox" data-ai-use-selected checked>
+              <span>把当前已选的装备 / 技能 / 道具 / 资产 / 伙伴 / 剧情 / 登神长阶作为参考（不原样复制）</span>
+            </label>
             <div class="do-field" style="margin-top:8px"><span>一键生成范围（不勾选则本次不生成）</span></div>
             <div class="do-gen-scope" data-ai-scope>
               <label class="do-check"><input type="checkbox" data-ai-gen="equipment" checked><span>装备</span></label>
@@ -12274,6 +12289,54 @@ function confirmTwice(key, btn, confirmLabel, onConfirm) {
     UI.confirmTimers.delete(key);
   }, 3000);
   UI.confirmTimers.set(key, timer);
+}
+
+function summarizeSelectedContent(bundle, scope) {
+  if (!bundle || !bundle.hero) return '';
+  const h = bundle.hero || {};
+  const allow = k => !scope || scope[k] !== false;
+  const effN = obj => Object.keys((obj && obj.效果) || {}).length;
+  const lines = [];
+  if (allow('equipment')) {
+    const arr = Object.entries(h.equipment || {});
+    if (arr.length) {
+      lines.push('装备：' + arr.map(([n, e]) => `${n}（${e.品质 || '普通'}${effN(e) ? `，${effN(e)} 效果` : ''}）`).join('、'));
+    }
+  }
+  if (allow('skill')) {
+    const arr = Object.entries(h.skills || {});
+    if (arr.length) {
+      lines.push('技能：' + arr.map(([n, s]) => `${n}（${s.品质 || '普通'}${effN(s) ? `，${effN(s)} 效果` : ''}）`).join('、'));
+    }
+  }
+  if (allow('item')) {
+    const arr = Object.entries(h.backpack || {});
+    if (arr.length) {
+      lines.push('道具：' + arr.map(([n, it]) => `${n}×${Number(it.数量) || 1}（${it.品质 || '普通'}）`).join('、'));
+    }
+  }
+  if (allow('asset')) {
+    const arr = Object.entries(h.assets || {});
+    if (arr.length) {
+      lines.push('资产：' + arr.map(([n, a]) => `${n}（${a.品质 || a.rarity || '普通'}，${a.类型 || '资产'}）`).join('、'));
+    }
+  }
+  if (allow('partner')) {
+    const arr = Object.entries(bundle.relations || {});
+    if (arr.length) {
+      lines.push('伙伴：' + arr.map(([n, p]) => `${n}（Lv.${p.等级 || 1}，${p.种族 || '人类'}）`).join('、'));
+    }
+  }
+  if (allow('ascension')) {
+    const a = h.登神长阶;
+    if (a && a.是否开启) {
+      lines.push(`登神长阶：神位「${a.神位 || '未填'}」，法则 ${Object.keys(a.法则 || {}).length} 条，要素 ${Object.keys(a.要素 || {}).length}，权能 ${Object.keys(a.权能 || {}).length}，神国「${(a.神国 && a.神国.名称) || '无'}」`);
+    }
+  }
+  if (allow('background') && bundle.background && bundle.background.description) {
+    lines.push('开局剧情：' + String(bundle.background.description).slice(0, 90));
+  }
+  return lines.length ? lines.join('\n').slice(0, 2600) : '';
 }
 
 function syncForgeRarityOptions() {
@@ -13335,7 +13398,7 @@ function rebuildEditList(kind, oldObj) {
     });
     if (kind === 'backpack') item.数量 = Math.max(1, Number(field('qty') && field('qty').value) || 1);
     if ((kind === 'equipment' || kind === 'skills' || kind === 'backpack')
-      && item.cost == null && typeof getLowestRarityCost === 'function') {
+      && typeof getLowestRarityCost === 'function') {
       const mapKind = kind === 'skills' ? 'skill' : (kind === 'backpack' ? 'item' : 'equipment');
       item.cost = getLowestRarityCost(mapKind, item);
     }
@@ -14274,11 +14337,19 @@ async function onAction(act, el) {
       const learnNativePresets = learnNativeEl ? !!learnNativeEl.checked : true;
       const generate = {};
       UI.root.querySelectorAll('[data-ai-gen]').forEach(el => { generate[el.dataset.aiGen] = !!el.checked; });
+      const useSelectedEl = UI.root.querySelector('[data-ai-use-selected]');
+      const currentContext = (useSelectedEl && useSelectedEl.checked)
+        ? (() => {
+          const summary = summarizeSelectedContent(UI.state.bundle, generate);
+          return summary ? '以下为当前已选内容，仅用于保持风格与避免冲突，不要原样复制：\n' + summary : '';
+        })()
+        : '';
       toast('AI 正在生成完整开局（按勾选类别与自动挑选的世界书规则）…', 8000);
       const r = await generateFullOpeningWithAI(idea, {
         constraints,
         learnNativePresets,
         generate,
+        currentContext,
         saveToLibrary: true,
         useLowestCost: true,
         bundle: UI.state.bundle || null,
