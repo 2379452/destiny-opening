@@ -632,16 +632,48 @@
 /* ---------- 编辑 ---------- */
 .do-editlist { display: grid; gap: 8px; }
 .do-editrow {
-  display: grid;
-  grid-template-columns: 1fr 92px 1.5fr 1.2fr 54px 28px;
-  gap: 6px;
-  align-items: center;
+  border: 1px solid var(--do-line);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, .015);
+  overflow: hidden;
 }
-.do-editrow[data-list="backpack"] { grid-template-columns: 1fr 92px 1.5fr 1.2fr 54px 28px; }
-.do-editrow:not([data-list="backpack"]) { grid-template-columns: 1fr 92px 1.5fr 1.2fr 28px; }
+.do-editrow-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px;
+  min-height: 38px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 12.5px;
+  touch-action: manipulation;
+}
+.do-editrow-head::-webkit-details-marker { display: none; }
+.do-editrow-caret { color: var(--do-dim); flex: none; transition: transform .15s ease; }
+.do-editrow[open] .do-editrow-caret { transform: rotate(90deg); }
+.do-editrow-name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.do-editrow-meta { margin-left: auto; color: var(--do-dim); font-size: 11px; white-space: nowrap; }
+.do-editrow-body { display: grid; gap: 8px; padding: 2px 10px 10px; }
+.do-editrow-body .do-field { margin-bottom: 0; }
 .do-editrow .do-input { min-height: 32px; font-size: 12px; padding: 5px 7px; }
+.do-effects-ta { min-height: 58px; font-size: 12px; line-height: 1.65; }
 .do-input.tiny { width: 100%; }
 .do-json { min-height: 280px; font-family: ui-monospace, Consolas, monospace; font-size: 11px; }
+
+/* ---------- 五维加点（基础点 + 升级点） ---------- */
+.do-alloc-budget { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 2px 0 10px; font-size: 12px; color: var(--do-dim); }
+.do-alloc-budget b { color: var(--do-accent); font-variant-numeric: tabular-nums; }
+.do-alloc-table { display: grid; gap: 6px; }
+.do-alloc-head, .do-alloc-row { display: grid; grid-template-columns: 1fr 1.5fr 1.5fr 56px; gap: 8px; align-items: center; }
+.do-alloc-head { font-size: 11px; color: var(--do-dim); padding: 0 8px; }
+.do-alloc-row { padding: 7px 8px; border: 1px solid var(--do-line); border-radius: 9px; background: rgba(255, 255, 255, .015); }
+.do-alloc-name { font-weight: 600; font-size: 12.5px; }
+.do-alloc-step { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.do-alloc-step b { min-width: 22px; text-align: center; font-variant-numeric: tabular-nums; }
+.do-stepbtn { width: 30px; height: 30px; flex: none; border: 1px solid var(--do-line); border-radius: 7px; background: rgba(255, 255, 255, .035); color: var(--do-ink); font: inherit; font-size: 15px; line-height: 1; cursor: pointer; touch-action: manipulation; }
+.do-stepbtn:hover:not(:disabled) { border-color: var(--do-accent); color: var(--do-accent); }
+.do-stepbtn:disabled { opacity: .3; cursor: not-allowed; }
+.do-alloc-final { text-align: center; color: var(--do-accent); font-variant-numeric: tabular-nums; }
 .do-subblock { margin-bottom: 12px; }
 .do-subblock > b { display: block; font-size: 12px; color: var(--do-accent); margin: 8px 0 4px; }
 .do-subblock .do-field { margin-bottom: 6px; }
@@ -1029,11 +1061,11 @@
   .do-textarea { min-height: 220px; font-size: 15px; line-height: 1.9; }
   .do-res > div { flex-direction: column; align-items: flex-start; gap: 2px; }
   .do-foot { padding: 8px 14px calc(8px + env(safe-area-inset-bottom)); }
-  .do-editrow, .do-editrow[data-list="backpack"], .do-editrow:not([data-list="backpack"]) {
-    grid-template-columns: 1fr 1fr;
-    gap: 6px;
-  }
-  .do-editrow .do-input.wide { grid-column: 1 / -1; }
+  .do-editrow-head { min-height: 44px; padding: 10px; }
+  .do-editrow-body { padding: 2px 10px 12px; }
+  .do-alloc-row { grid-template-columns: 1fr 1.2fr 1.2fr 42px; gap: 5px; padding: 8px 7px; }
+  .do-alloc-head { grid-template-columns: 1fr 1.2fr 1.2fr 42px; gap: 5px; padding: 0 7px; font-size: 10.5px; }
+  .do-stepbtn { width: 32px; height: 32px; }
   .do-lore-list { max-height: 200px; }
   #do-fab { right: 14px; bottom: calc(14px + env(safe-area-inset-bottom)); }
 }

@@ -12145,6 +12145,29 @@ function effectText(effect) {
   return Object.entries(effect || {}).map(([k, v]) => k + ': ' + v).join('；');
 }
 
+function effectLines(effect) {
+  return Object.entries(effect || {}).map(([k, v]) => k + ': ' + v).join('\n');
+}
+
+function parseEffectsText(text) {
+  const out = {};
+  let anon = 0;
+  String(text || '').split(/\r?\n/).forEach(line => {
+    const s = line.trim();
+    if (!s) return;
+    const i = s.search(/[:：]/);
+    if (i < 0) {
+      anon += 1;
+      out['效果' + (anon > 1 ? anon : '')] = s;
+    } else {
+      const k = s.slice(0, i).trim() || '效果';
+      const v = s.slice(i + 1).trim();
+      if (v) out[k] = v;
+    }
+  });
+  return Object.keys(out).length ? out : { 效果: '无' };
+}
+
 function parseEffect(text) {
   const raw = String(text || '').trim();
   if (!raw) return { 效果: '无' };
@@ -12159,23 +12182,267 @@ function editInput(label, path, value, type) {
       ${type === 'number' ? 'min="0"' : ''} spellcheck="false"></label>`;
 }
 
+/* ---------- 五维加点：原版自定义开局「基础点 + 升级点」 ---------- */
+function attrBudgetInfo(heroInput) {
+  const root = UI.root;
+  const h = heroInput || (UI.state.bundle && UI.state.bundle.hero) || {};
+  const lvEl = !heroInput && root ? root.querySelector('[data-path="hero.level"]') : null;
+  const talEl = !heroInput && root ? root.querySelector('[data-path="hero.talent"]') : null;
+  const level = Math.max(1, Math.min(25, Number(heroInput ? h.level : (lvEl ? lvEl.value : h.level)) || 1));
+  const talentId = heroInput
+    ? ((h.talent && h.talent.id) || h.talentLevel || 'cs_putong')
+    : ((talEl && talEl.value) || (h.talent && h.talent.id) || h.talentLevel || 'cs_putong');
+  const talent = typeof resolveTalentSpec === 'function' ? resolveTalentSpec(talentId) : { name: '普通', points: 22 };
+  const baseBudget = Number(talent.points != null ? talent.points : talent.max) || 20;
+  const tierBonus = typeof tierOf === 'function' ? tierOf(level).t - 1 : 0;
+  const allocBudget = Math.max(0, level - 1);
+  return {
+    level,
+    talent,
+    baseBudget,
+    allocBudget,
+    tierBonus,
+    cap: Math.min(20, 6 + tierBonus + allocBudget),
+  };
+}
+
+function normalizeAttrAllocation(baseIn, allocIn, info) {
+  const base = {};
+  const alloc = {};
+  ATTR_KEYS.forEach(k => {
+    base[k] = Math.max(0, Math.min(6, Math.round(Number(baseIn && baseIn[k]) || 0)));
+    alloc[k] = Math.max(0, Math.round(Number(allocIn && allocIn[k]) || 0));
+  });
+  let baseSum = ATTR_KEYS.reduce((s, k) => s + base[k], 0);
+  let allocSum = ATTR_KEYS.reduce((s, k) => s + alloc[k], 0);
+  while (baseSum > info.baseBudget) {
+    const k = ATTR_KEYS.filter(x => base[x] > 0).sort((a, b) => base[b] - base[a])[0];
+    if (!k) break;
+    base[k] -= 1;
+    baseSum -= 1;
+  }
+  while (allocSum > info.allocBudget) {
+    const k = ATTR_KEYS.filter(x => alloc[x] > 0).sort((a, b) => alloc[b] - alloc[a])[0];
+    if (!k) break;
+    alloc[k] -= 1;
+    allocSum -= 1;
+  }
+  ATTR_KEYS.forEach(k => {
+    while (base[k] + info.tierBonus + alloc[k] > info.cap && alloc[k] > 0) alloc[k] -= 1;
+  });
+  ATTR_KEYS.forEach(k => {
+    while (base[k] + info.tierBonus + alloc[k] > info.cap && base[k] > 0) base[k] -= 1;
+  });
+  return { base, alloc };
+}
+
+function deriveAttrAllocation(h, info) {
+  const base = {};
+  const alloc = {};
+  ATTR_KEYS.forEach(k => {
+    const final = Math.max(0, Math.round(Number(h.attrs && h.attrs[k]) || 0));
+    let b = Number(h.base && h.base[k]);
+    let a = Number(h.alloc && h.alloc[k]);
+    if (!Number.isFinite(b)) b = Math.max(0, Math.min(6, final - info.tierBonus));
+    if (!Number.isFinite(a)) a = Math.max(0, final - info.tierBonus - b);
+    base[k] = b;
+    alloc[k] = a;
+  });
+  return normalizeAttrAllocation(base, alloc, info);
+}
+
+function renderAttrAllocRows(h) {
+  const info = attrBudgetInfo(h);
+  const { base, alloc } = deriveAttrAllocation(h, info);
+  return ATTR_KEYS.map(k => {
+    const final = base[k] + info.tierBonus + alloc[k];
+    const attr = esc(k);
+    return `<div class="do-alloc-row" data-attr-row="${attr}">
+      <span class="do-alloc-name">${attr}</span>
+      <div class="do-alloc-step">
+        <button type="button" class="do-stepbtn" data-act="attr-base-minus" data-attr="${attr}" aria-label="减少${attr}基础点">−</button>
+        <b data-alloc-base data-value="${base[k]}">${base[k]}</b>
+        <button type="button" class="do-stepbtn" data-act="attr-base-plus" data-attr="${attr}" aria-label="增加${attr}基础点">＋</button>
+      </div>
+      <div class="do-alloc-step">
+        <button type="button" class="do-stepbtn" data-act="attr-alloc-minus" data-attr="${attr}" aria-label="减少${attr}升级点">−</button>
+        <b data-alloc-alloc data-value="${alloc[k]}">${alloc[k]}</b>
+        <button type="button" class="do-stepbtn" data-act="attr-alloc-plus" data-attr="${attr}" aria-label="增加${attr}升级点">＋</button>
+      </div>
+      <b class="do-alloc-final" data-alloc-final>${final}</b>
+      <input type="hidden" data-path="hero.attrs.${attr}" value="${final}">
+    </div>`;
+  }).join('');
+}
+
+function readAttrAllocation() {
+  if (!UI.root) return null;
+  const rows = UI.root.querySelectorAll('[data-attr-row]');
+  if (!rows.length) return null;
+  const base = {};
+  const alloc = {};
+  rows.forEach(row => {
+    const k = row.dataset.attrRow;
+    if (!ATTR_KEYS.includes(k)) return;
+    const b = row.querySelector('[data-alloc-base]');
+    const a = row.querySelector('[data-alloc-alloc]');
+    base[k] = Math.max(0, Math.round(Number(b && b.dataset.value) || 0));
+    alloc[k] = Math.max(0, Math.round(Number(a && a.dataset.value) || 0));
+  });
+  return { base, alloc };
+}
+
+function writeAttrAllocation(base, alloc) {
+  if (!UI.root) return;
+  ATTR_KEYS.forEach(k => {
+    const row = UI.root.querySelector(`[data-attr-row="${k}"]`);
+    if (!row) return;
+    const b = row.querySelector('[data-alloc-base]');
+    const a = row.querySelector('[data-alloc-alloc]');
+    if (b) b.dataset.value = String(base[k]);
+    if (a) a.dataset.value = String(alloc[k]);
+  });
+}
+
+function refreshAttrAllocation() {
+  if (!UI.root) return null;
+  const rows = UI.root.querySelectorAll('[data-attr-row]');
+  if (!rows.length) return null;
+  const info = attrBudgetInfo();
+  const cur = readAttrAllocation();
+  if (!cur) return null;
+  const norm = normalizeAttrAllocation(cur.base, cur.alloc, info);
+  const baseUsed = ATTR_KEYS.reduce((s, k) => s + norm.base[k], 0);
+  const allocUsed = ATTR_KEYS.reduce((s, k) => s + norm.alloc[k], 0);
+  const baseLeft = info.baseBudget - baseUsed;
+  const allocLeft = info.allocBudget - allocUsed;
+
+  rows.forEach(row => {
+    const k = row.dataset.attrRow;
+    if (!ATTR_KEYS.includes(k)) return;
+    const final = norm.base[k] + info.tierBonus + norm.alloc[k];
+    const bEl = row.querySelector('[data-alloc-base]');
+    const aEl = row.querySelector('[data-alloc-alloc]');
+    const fEl = row.querySelector('[data-alloc-final]');
+    const hidden = row.querySelector('[data-path^="hero.attrs."]');
+    if (bEl) { bEl.dataset.value = String(norm.base[k]); bEl.textContent = norm.base[k]; }
+    if (aEl) { aEl.dataset.value = String(norm.alloc[k]); aEl.textContent = norm.alloc[k]; }
+    if (fEl) fEl.textContent = final;
+    if (hidden) hidden.value = String(final);
+    const setDisabled = (act, disabled) => {
+      const btn = row.querySelector(`[data-act="${act}"]`);
+      if (btn) btn.disabled = !!disabled;
+    };
+    setDisabled('attr-base-minus', norm.base[k] <= 0);
+    setDisabled('attr-base-plus', norm.base[k] >= 6 || baseLeft <= 0 || final >= info.cap);
+    setDisabled('attr-alloc-minus', norm.alloc[k] <= 0);
+    setDisabled('attr-alloc-plus', allocLeft <= 0 || final >= info.cap);
+  });
+
+  const setText = (sel, value) => {
+    const el = UI.root.querySelector(sel);
+    if (el) el.textContent = value;
+  };
+  setText('[data-alloc-base-used]', baseUsed);
+  setText('[data-alloc-base-total]', info.baseBudget);
+  setText('[data-alloc-base-left]', Math.max(0, baseLeft));
+  setText('[data-alloc-alloc-used]', allocUsed);
+  setText('[data-alloc-alloc-total]', info.allocBudget);
+  setText('[data-alloc-alloc-left]', Math.max(0, allocLeft));
+  setText('[data-alloc-tier]', '+' + info.tierBonus);
+
+  return { info, base: norm.base, alloc: norm.alloc, baseUsed, allocUsed, baseLeft, allocLeft };
+}
+
+function adjustAttrAllocation(layer, attr, delta) {
+  if (!UI.root || !ATTR_KEYS.includes(attr)) return;
+  const info = attrBudgetInfo();
+  const cur = readAttrAllocation();
+  if (!cur) return;
+  const baseUsed = ATTR_KEYS.reduce((s, k) => s + cur.base[k], 0);
+  const allocUsed = ATTR_KEYS.reduce((s, k) => s + cur.alloc[k], 0);
+  if (layer === 'base') {
+    if (delta > 0 && (cur.base[attr] >= 6 || baseUsed >= info.baseBudget)) return;
+    if (delta < 0 && cur.base[attr] <= 0) return;
+    cur.base[attr] += delta;
+  } else {
+    const final = cur.base[attr] + info.tierBonus + cur.alloc[attr];
+    if (delta > 0 && (allocUsed >= info.allocBudget || final >= info.cap)) return;
+    if (delta < 0 && cur.alloc[attr] <= 0) return;
+    cur.alloc[attr] += delta;
+  }
+  writeAttrAllocation(cur.base, cur.alloc);
+  updateEditStats();
+}
+
+function autoFillAttrAllocation() {
+  const info = attrBudgetInfo();
+  const cur = readAttrAllocation();
+  if (!cur) return;
+  let baseSum = ATTR_KEYS.reduce((s, k) => s + cur.base[k], 0);
+  let allocSum = ATTR_KEYS.reduce((s, k) => s + cur.alloc[k], 0);
+  let guard = 0;
+  while (baseSum < info.baseBudget && guard++ < 300) {
+    const open = ATTR_KEYS.filter(k => cur.base[k] < 6)
+      .sort((a, b) => cur.base[a] - cur.base[b] || ATTR_KEYS.indexOf(a) - ATTR_KEYS.indexOf(b));
+    if (!open.length) break;
+    cur.base[open[0]] += 1;
+    baseSum += 1;
+  }
+  guard = 0;
+  while (allocSum < info.allocBudget && guard++ < 300) {
+    const open = ATTR_KEYS.filter(k => cur.base[k] + info.tierBonus + cur.alloc[k] < info.cap)
+      .sort((a, b) => (cur.base[a] + cur.alloc[a]) - (cur.base[b] + cur.alloc[b]) || ATTR_KEYS.indexOf(a) - ATTR_KEYS.indexOf(b));
+    if (!open.length) break;
+    cur.alloc[open[0]] += 1;
+    allocSum += 1;
+  }
+  writeAttrAllocation(cur.base, cur.alloc);
+  updateEditStats();
+}
+
+
 function editRowHtml(kind, name, it) {
   it = it || {};
-  return `<div class="do-editrow" data-list="${kind}">
-      <input class="do-input" data-field="name" value="${esc(name)}" spellcheck="false">
-      <input class="do-input" data-field="type" value="${esc(it.类型 || '')}" spellcheck="false">
-      <input class="do-input wide" data-field="effect" value="${esc(effectText(it.效果))}" spellcheck="false">
-      <input class="do-input" data-field="desc" value="${esc(it.描述 || '')}" spellcheck="false">
-      ${kind === 'backpack' ? `<input class="do-input tiny" type="number" min="1" data-field="qty" value="${Number(it.数量) || 1}">` : ''}
-      <button class="do-mini danger" data-act="edit-del" data-list="${kind}" data-name="${esc(name)}">✕</button>
-    </div>`;
+  const effects = (it.效果 && typeof it.效果 === 'object') ? it.效果 : {};
+  const effectCount = Object.keys(effects).length;
+  const rows = Math.max(2, Math.min(8, effectCount || 2));
+  const typeLabel = kind === 'skills' ? '技能' : kind === 'backpack' ? '道具' : '装备';
+  const metaParts = [];
+  if (it.类型) metaParts.push(it.类型);
+  if (effectCount) metaParts.push(effectCount + ' 个效果');
+  if (kind === 'backpack' && Number(it.数量) > 1) metaParts.push('×' + it.数量);
+  return `<details class="do-editrow" data-list="${kind}">
+    <summary class="do-editrow-head">
+      <span class="do-editrow-caret" aria-hidden="true">▸</span>
+      <b class="do-editrow-name">${esc(name || ('未命名' + typeLabel))}</b>
+      <span class="do-editrow-meta">${esc(metaParts.join(' · ') || typeLabel)}</span>
+    </summary>
+    <div class="do-editrow-body">
+      <div class="do-grid two">
+        <label class="do-field"><span>名称</span>
+          <input class="do-input" data-field="name" value="${esc(name)}" spellcheck="false"></label>
+        <label class="do-field"><span>类型</span>
+          <input class="do-input" data-field="type" value="${esc(it.类型 || '')}" spellcheck="false"></label>
+      </div>
+      <label class="do-field"><span>效果（每行一条：效果名: 说明，共 ${effectCount} 条）</span>
+        <textarea class="do-input do-effects-ta" data-field="effect" rows="${rows}" spellcheck="false"
+          placeholder="例：锋锐: 固定伤害 +12">${esc(effectLines(effects))}</textarea></label>
+      <label class="do-field"><span>描述</span>
+        <input class="do-input" data-field="desc" value="${esc(it.描述 || '')}" spellcheck="false"></label>
+      ${kind === 'backpack' ? `<label class="do-field"><span>数量</span><input class="do-input" type="number" min="1" data-field="qty" value="${Number(it.数量) || 1}"></label>` : ''}
+      <div class="do-actions">
+        <button type="button" class="do-mini danger" data-act="edit-del" data-list="${kind}" data-name="${esc(name)}">✕ 移除这件${typeLabel}</button>
+      </div>
+    </div>
+  </details>`;
 }
 
 function editListRows(kind, label, obj) {
   const rows = Object.entries(obj || {}).map(([name, it]) => editRowHtml(kind, name, it)).join('');
   return `<div class="do-card">
     <div class="do-cardtitle">${esc(label)} <span class="do-tag">${Object.keys(obj || {}).length} 件</span></div>
-    <p class="do-hint">可从上方「造物库调取拼接」直接加入，或在此微调 / 手动增删（效果写「效果名: 说明」）。</p>
+    <p class="do-hint">点条目名称展开/收起；效果按条数分行显示，每行「效果名: 说明」。可从上方造物库拼接或手动添加。</p>
     <div class="do-editlist" data-editlist="${kind}">${rows || '<p class="do-none">暂未配置，可从造物库调取或手动添加。</p>'}</div>
     <div class="do-actions"><button class="do-btn ghost" data-act="edit-add" data-list="${kind}">＋ 手动加一件</button></div>
   </div>`;
@@ -12295,16 +12562,25 @@ function renderEdit(b) {
     </div>
 
     <div class="do-card">
-      <div class="do-cardtitle">五维属性（自主编辑） <span class="do-tag" data-edit-sum></span></div>
-      <div class="do-grid">
-        ${ATTR_KEYS.map(k => editInput(k, 'hero.attrs.' + k, h.attrs[k], 'number')).join('')}
+      <div class="do-cardtitle">五维属性（原版加点：基础点 + 升级点） <span class="do-tag" data-edit-sum></span></div>
+      <div class="do-alloc-budget">
+        <span>天赋基础点 <b data-alloc-base-used>0</b>/<b data-alloc-base-total>0</b>（剩余 <b data-alloc-base-left>0</b>）</span>
+        <span>升级点 <b data-alloc-alloc-used>0</b>/<b data-alloc-alloc-total>0</b>（剩余 <b data-alloc-alloc-left>0</b>）</span>
+        <span>层级加成 <b data-alloc-tier>+0</b></span>
+      </div>
+      <div class="do-alloc-table">
+        <div class="do-alloc-head"><span>属性</span><span>基础点</span><span>升级点</span><span>最终</span></div>
+        ${renderAttrAllocRows(h)}
+      </div>
+      <div class="do-actions">
+        <button class="do-btn ghost" data-act="attr-autofill">剩余点自动分配</button>
       </div>
       <div class="do-res compact" data-edit-res>
         <div><span>HP</span><b>${h.hp}</b></div>
         <div><span>MP</span><b>${h.mp}</b></div>
         <div><span>SP</span><b>${h.sp}</b></div>
       </div>
-      <p class="do-hint">五维变动实时按层级公式计算 HP / MP / SP，确认无误点底部「应用修改」。</p>
+      <p class="do-hint">基础点总和 = 天赋点数（每项 0-6），升级点总和 = 等级 - 1；最终 = 基础 + 层级加成 + 升级。改动实时计算 HP / MP / SP，点底部「应用修改」写入开局。</p>
     </div>
 
     <div class="do-card" data-assemble-box>
@@ -12464,6 +12740,7 @@ function renderAscensionCard(rawAsc, level) {
 
 function updateEditStats() {
   if (!UI.root) return;
+  const allocState = refreshAttrAllocation();
   const attrs = {};
   let sum = 0;
   ATTR_KEYS.forEach(k => {
@@ -12482,7 +12759,13 @@ function updateEditStats() {
     const maxPts = talent.points != null ? talent.points : talent.max;
     const hardCap = typeof SEVENTH_TIER_HARD_CAP !== 'undefined' ? SEVENTH_TIER_HARD_CAP : 20;
     const over = level >= 25 ? ATTR_KEYS.filter(k => attrs[k] > hardCap) : [];
-    sumEl.textContent = `总和 ${sum}（天赋基础 ${maxPts} + 升级 ${Math.max(0, level - 1)} + 层级 ${(tierOf(level).t - 1) * 5}）`
+    const info = allocState ? allocState.info : attrBudgetInfo();
+    const baseUsed = allocState ? allocState.baseUsed : 0;
+    const allocUsed = allocState ? allocState.allocUsed : 0;
+    const baseLeft = allocState ? Math.max(0, allocState.baseLeft) : 0;
+    const allocLeft = allocState ? Math.max(0, allocState.allocLeft) : 0;
+    sumEl.textContent = `总和 ${sum}（基础 ${baseUsed}/${maxPts} · 升级 ${allocUsed}/${info.allocBudget} · 层级 +${info.tierBonus * 5}）`
+      + ((baseLeft || allocLeft) ? ` · 未分配 ${baseLeft} 基础 / ${allocLeft} 升级` : '')
       + (level >= 25 ? ` · 第七层级硬顶 ${hardCap}${over.length ? `（${over.join('/')} 超限）` : ' ✓'}` : '');
     sumEl.className = over.length ? 'do-tag bad' : 'do-tag';
   }
@@ -12544,7 +12827,7 @@ function rebuildEditList(kind, oldObj) {
     const old = (oldObj && oldObj[name]) || {};
     const item = Object.assign({ 品质: '普通' }, old, {
       类型: (field('type').value || '').trim() || old.类型 || '杂项',
-      效果: parseEffect(field('effect').value),
+      效果: parseEffectsText(field('effect').value),
       描述: (field('desc').value || '').trim(),
     });
     if (kind === 'backpack') item.数量 = Math.max(1, Number(field('qty') && field('qty').value) || 1);
@@ -12555,6 +12838,7 @@ function rebuildEditList(kind, oldObj) {
 
 function syncEditFieldsToBundle(b) {
   if (!b || !UI.root || !UI.root.querySelector('[data-edit-body] [data-path]')) return;
+  refreshAttrAllocation();
   UI.root.querySelectorAll('[data-path]').forEach(el => {
     const path = el.dataset.path;
     if (/^(mission|relation|hook)\./.test(path)) return;
@@ -12567,7 +12851,7 @@ function syncEditFieldsToBundle(b) {
       return;
     }
     let val = el.value;
-    if (el.type === 'number' || path === 'hero.level') val = Number(val) || 0;
+    if (el.type === 'number' || path === 'hero.level' || /^hero\.attrs\./.test(path)) val = Number(val) || 0;
     if (path === 'hero.level') val = Math.max(1, Math.min(25, val));
     if (path === 'hero.destinyPoints') val = Math.max(0, val);
     if (/^(hero\.identities|hero\.jobs)$/.test(path)) val = String(val).split(/[、,，]/).map(s => s.trim()).filter(Boolean);
@@ -12577,6 +12861,12 @@ function syncEditFieldsToBundle(b) {
     }
     if (path === 'hero.level' && b.options) b.options.level = val;
   });
+
+  const allocState = readAttrAllocation();
+  if (allocState) {
+    b.hero.base = allocState.base;
+    b.hero.alloc = allocState.alloc;
+  }
 
   UI.root.querySelectorAll('[data-rel-affinity]').forEach(el => {
     const name = el.dataset.relAffinity;
@@ -13986,8 +14276,15 @@ async function onAction(act, el) {
       const label = kind === 'skills' ? '新技能' : kind === 'backpack' ? '新道具' : '新装备';
       const n = host.querySelectorAll('.do-editrow').length + 1;
       host.insertAdjacentHTML('beforeend', editRowHtml(kind, label + n, {}));
+      const added = host.lastElementChild;
+      if (added && added.tagName === 'DETAILS') added.open = true;
       break;
     }
+    case 'attr-base-plus': adjustAttrAllocation('base', el.dataset.attr, 1); break;
+    case 'attr-base-minus': adjustAttrAllocation('base', el.dataset.attr, -1); break;
+    case 'attr-alloc-plus': adjustAttrAllocation('alloc', el.dataset.attr, 1); break;
+    case 'attr-alloc-minus': adjustAttrAllocation('alloc', el.dataset.attr, -1); break;
+    case 'attr-autofill': autoFillAttrAllocation(); break;
     case 'edit-del': {
       const row = el && el.closest('.do-editrow');
       if (row) row.remove();
@@ -14381,6 +14678,11 @@ function mountUI() {
   holder.addEventListener('input', ev => {
     if (ev.target.matches('[data-path^="hero.attrs."], [data-path="hero.destinyPoints"], [data-path="hero.reincarnationPoints"], [data-path="hero.raceName"], [data-path="hero.identities"]')) {
       updateEditStats();
+    }
+    if (ev.target.matches('.do-editrow [data-field="name"]')) {
+      const row = ev.target.closest('.do-editrow');
+      const nameEl = row && row.querySelector('.do-editrow-name');
+      if (nameEl) nameEl.textContent = ev.target.value.trim() || '未命名';
     }
     if (ev.target.matches('[data-forge-preview]') && UI.state.aiForged) {
       UI.state.aiForged.rawJson = ev.target.value;
