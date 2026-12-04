@@ -13127,7 +13127,7 @@ async function renderAssembleSection() {
  * 地域快捷填充 · 聊天变量地理级联（poem_geo / poem_geo_east）
  * 变量缺失时自动回落到内置 REGIONS 单选；开局货币统一 Z
  * ============================================================= */
-const GEO_UI = { sel: { l0: '', l1: '', l2: '', l3: '', l4: '' } };
+const GEO_UI = { sel: { l0: '', l1: '', l2: '', l3: '', l4: '' }, open: true };
 
 function geoRootDisplay(n) {
   return (n && n.level === 0 && n.name === '大陆' && n.rootAlias) ? n.rootAlias : (n ? n.name : '');
@@ -13146,7 +13146,7 @@ function geoOptionList(model, uids, selUid, emptyLabel) {
 }
 
 function geoCascadeHtml(model) {
-  const labels = ['大陆', '势力 / 区域', '地块 / 行省', '城镇 / 据点', '子场所'];
+  const titles = ['大陆', '势力 / 区域', '地块 / 行省', '城镇 / 据点', '子场所'];
   const empties = ['— 选择大陆 —', '（不限定）', '（不限定）', '（不限定）', '（不限定）'];
   let html = '';
   let parent = '';
@@ -13156,8 +13156,7 @@ function geoCascadeHtml(model) {
     if (i > 0 && !kids.length) break;
     const cur = GEO_UI.sel['l' + i];
     const selUid = (cur && model.nodes.has(cur) && kids.indexOf(cur) >= 0) ? cur : (i === 0 ? (kids[0] || '') : '');
-    html += `<label class="do-field"><span>${labels[i]}</span>
-      <select class="do-select" data-geo-level="${i}">${geoOptionList(model, kids, selUid, empties[i])}</select></label>`;
+    html += `<select class="do-select do-geo-sel" data-geo-level="${i}" title="${titles[i]}">${geoOptionList(model, kids, selUid, empties[i])}</select>`;
     parent = selUid;
   }
   return html;
@@ -13165,23 +13164,26 @@ function geoCascadeHtml(model) {
 
 function renderGeoQuickFill(b) {
   const model = ensureGeoModel(false);
+  const openAttr = GEO_UI.open ? ' open' : '';
+  const placeInput = editInput('世界·地点', 'world.地点', (b && b.world && b.world.地点) || '');
   if (!model.ok) {
     const regionOptions = REGIONS.map(r => `<option value="${esc(r.id)}"${b && b.world && b.world.region && b.world.region.id === r.id ? ' selected' : ''}>${esc(r.大陆)}·${esc(r.势力)}</option>`).join('');
     return `
-    <div class="do-geo-box" data-geo-box>
-      <div class="do-geo-head"><span>地域快捷填充</span>
-        <button type="button" class="do-mini" data-act="geo-refresh">↻ 变量</button></div>
-      <label class="do-field"><span>内置地域（未读到聊天地理变量）</span>
-        <select class="do-select" data-region-quick><option value="">— 选择地域填入地点 —</option>${regionOptions}</select></label>
-      <p class="do-hint">当前对话没有可读的 poem_geo / poem_geo_east 变量：打开带「地理注入」脚本的聊天后再点「↻ 变量」，即可改从两大洲 200+ 真实地点逐级选择。</p>
-    </div>`;
+    <details class="do-fold do-geo-box" data-geo-box${openAttr}>
+      <summary><span>地域快捷填充</span><button type="button" class="do-mini" data-act="geo-refresh">↻ 变量</button></summary>
+      <div class="do-field"><span>地点选择（内置地域）</span>
+        <select class="do-select" data-region-quick><option value="">— 选择地域填入地点 —</option>${regionOptions}</select></div>
+      ${placeInput}
+      <p class="do-hint">当前对话没有可读的 poem_geo / poem_geo_east 变量：打开带「地理注入」脚本的聊天后再点「↻ 变量」，即可改从两大洲 200+ 真实地点逐级选择；「世界·地点」也支持直接手动填写。</p>
+    </details>`;
   }
   return `
-    <div class="do-geo-box" data-geo-box>
-      <div class="do-geo-head"><span>地域快捷填充</span>
-        <button type="button" class="do-mini" data-act="geo-refresh">↻ 变量</button></div>
-      <div class="do-grid two">${geoCascadeHtml(model)}</div>
-    </div>`;
+    <details class="do-fold do-geo-box" data-geo-box${openAttr}>
+      <summary><span>地域快捷填充</span><button type="button" class="do-mini" data-act="geo-refresh">↻ 变量</button></summary>
+      <div class="do-field"><span>地点选择（逐级下拉）</span>
+        <div class="do-geo-row">${geoCascadeHtml(model)}</div></div>
+      ${placeInput}
+    </details>`;
 }
 
 function refreshGeoBox() {
@@ -13275,7 +13277,6 @@ function renderEdit(b) {
       ${renderGeoQuickFill(b)}
       <label class="do-field"><span>出身快捷填充</span>
         <select class="do-select" data-origin-quick><option value="">— 选择出身填入身份与职业 —</option>${originOptions}</select></label>
-      ${editInput('世界·地点', 'world.地点', (b.world && b.world.地点) || '')}
       <div class="do-grid two">
         ${editInput('身份（、分隔）', 'hero.identities', (h.identities || []).join('、'))}
         ${editInput('职业（、分隔）', 'hero.jobs', (h.jobs || []).join('、'))}
@@ -14527,6 +14528,7 @@ async function onAction(act, el) {
     }
     case 'goto-zaowu-lib': switchEditSub('zaowu'); break;
     case 'geo-refresh': {
+      if (UI.state.bundle) syncEditFieldsToBundle(UI.state.bundle);
       ensureGeoModel(true);
       GEO_UI.sel = { l0: '', l1: '', l2: '', l3: '', l4: '' };
       refreshGeoBox();
@@ -15608,6 +15610,13 @@ function mountUI() {
       return;
     }
   });
+
+  /* details 折叠状态回存（toggle 不冒泡，走捕获） */
+  holder.addEventListener('toggle', ev => {
+    if (ev.target && ev.target.matches && ev.target.matches('[data-geo-box]')) {
+      GEO_UI.open = !!ev.target.open;
+    }
+  }, true);
 
   holder.addEventListener('input', ev => {
     if (ev.target.matches('[data-path^="hero.attrs."], [data-path="hero.destinyPoints"], [data-path="hero.reincarnationPoints"], [data-path="hero.raceName"], [data-path="hero.identities"]')) {

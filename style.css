@@ -1103,19 +1103,27 @@
   gap: 8px;
 }
 
-.do-geo-head {
+.do-geo-box summary {
+  cursor: pointer;
   display: flex;
   align-items: center;
   gap: 8px;
+  list-style: none;
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--do-ink);
+  user-select: none;
+}
+
+.do-geo-box summary::-webkit-details-marker { display: none; }
+.do-geo-box summary::before { content: '▸'; color: var(--do-dim); }
+.do-geo-box[open] > summary::before { content: '▾'; }
+.do-geo-box summary .do-mini { margin-left: auto; padding: 3px 9px; font-size: 11px; }
+
+.do-geo-row {
+  display: flex;
   flex-wrap: wrap;
+  gap: 6px;
 }
 
-.do-geo-head > span:first-child { font-weight: 600; }
-.do-geo-head .do-badge { margin-left: 2px; }
-.do-geo-head .do-mini { margin-left: auto; padding: 3px 9px; font-size: 11px; }
-.do-geo-head .do-mini + .do-mini { margin-left: 0; }
-.do-geo-head .do-mini[disabled] { opacity: .45; }
-
-@media (max-width: 640px) {
-  .do-geo-head .do-badge { flex-basis: 100%; }
-}
+.do-geo-row .do-geo-sel { flex: 1 1 96px; min-width: 0; }
