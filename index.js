@@ -1,5 +1,5 @@
 /* =============================================================
- * 命定开局生成器 / Destiny Opening Forge v2.6.0
+ * 命定开局生成器 / Destiny Opening Forge v2.7.0
  * 世界观：命定之诗与黄昏之歌 v4.3（复兴纪元 488 · 阿斯塔利亚）
  *
  * 扩展用法：整个文件夹放进
@@ -21,7 +21,7 @@
  * 《核心数值总表》《品质效果限定规则》《经济价格指南》
  * ============================================================= */
 
-const VERSION = '2.6.0';
+const VERSION = '2.7.0';
 
 /* 原生自定义开局 1.2.5 同品质最低档转生点消耗与默认资源基址 */
 const CUSTOM_START_DEFAULT_ASSET_BASE = 'https://cdn.poem-of-destiny.com/assets/1.2.5/frontend';
@@ -358,26 +358,15 @@ const REGIONS = [
     传闻: '法环在为一台“不该造出来的机器”吵架',
   },
   {
-    id: 'dae', tags: ['urban', 'inland'], 大陆: '东方大陆', 方位: '西陲关塞', 势力: '大渊王朝', 货币: '灵石币',
-    物价: 0.75, 城市: ['西极关', '大渊边城', '青石渡'], 危险: '中',
-    场所: ['关市', '茶楼', '镖局', '驿站', '城门税卡'],
-    天气: ['风里带沙', '关外的日头硬', '雨点敲瓦'],
-    气味: ['茶、马粪和胡饼', '药材', '铁器与桐油'],
-    声音: ['算盘珠子响', '驼铃', '关门的号角'],
-    地标: ['关楼', '界碑', '烽燧'],
-    特产: '丝绸、茶砖与药材',
+    id: 'dae', tags: ['urban', 'inland'], 大陆: '东方大陆', 方位: '西陲关塞与内陆腹地', 势力: '大渊王朝', 货币: '灵石币',
+    物价: 0.75, 城市: ['西极关', '云台城', '大渊边城', '望川府', '青石渡'], 危险: '中',
+    场所: ['关市', '茶楼', '镖局', '驿站', '城门税卡', '书院', '茶肆', '药铺', '码头市集', '城隍庙会'],
+    天气: ['风里带沙', '关外的日头硬', '雨点敲瓦', '雾从江面漫上来', '春雨细密'],
+    气味: ['茶、马粪和胡饼', '药材', '铁器与桐油', '茶烟、墨和湿木', '药香', '河泥'],
+    声音: ['算盘珠子响', '驼铃', '关门的号角', '橹声', '评书先生的醒木'],
+    地标: ['关楼', '界碑', '烽燧', '石拱桥', '白塔', '书院匾额'],
+    特产: '丝绸、茶砖、药材、纸墨与细瓷',
     传闻: '关市上有人收一种“会发光的旧铜片”，出价高得离谱',
-  },
-  {
-    id: 'dae_in', tags: ['urban', 'inland'], 大陆: '东方大陆', 方位: '内陆腹地', 势力: '大渊王朝', 货币: '灵石币',
-    物价: 0.8, 城市: ['云台城', '望川府'], 危险: '低',
-    场所: ['书院', '茶肆', '药铺', '码头市集', '城隍庙会'],
-    天气: ['雾从江面漫上来', '春雨细密', '暑气蒸人'],
-    气味: ['茶烟、墨和湿木', '药香', '河泥'],
-    声音: ['橹声', '评书先生的醒木', '织机'],
-    地标: ['石拱桥', '白塔', '书院匾额'],
-    特产: '纸、墨与细瓷',
-    传闻: '江上有条船在夜里翻了三回，死了三个人，货一件没少',
   },
 ];
 
@@ -1312,7 +1301,8 @@ function pickRace(rng, wanted) {
 
 function pickRegion(rng, wanted) {
   if (wanted && wanted !== 'random') {
-    const found = REGIONS.find(r => r.id === wanted || r.大陆 + r.势力 === wanted);
+    const found = REGIONS.find(r => r.id === wanted || r.大陆 + r.势力 === wanted)
+      || (wanted === 'dae_in' ? REGIONS.find(r => r.id === 'dae') : null);
     if (found) return found;
   }
   return rng.weighted(REGIONS, r => ({ 低: 5, 中: 6, 高: 3, 极高: 1 }[r.危险] || 3));
@@ -1644,7 +1634,7 @@ function generateOpening(opts) {
       进展: '刚听说，还没有动身',
       详情: `【个人·D级】【${city}】${hook.任务}`,
       目标: hook.目标,
-      奖励: `${rng.int(300, 800)}Z ${currencyOf(region)}`,
+      奖励: `${rng.int(300, 800)}Z`,
     },
   };
 
@@ -1688,7 +1678,7 @@ function generateOpening(opts) {
       attrs: rolled.attrs, base: rolled.base, alloc: rolled.alloc,
       hp: res.hp, mp: res.mp, sp: res.sp,
       money, reincarnationPoints, destinyPoints,
-      currency: currencyOf(region),
+      currency: 'Z',
       identities, jobs, skills, equipment, backpack,
       assets: {},
       登神长阶: normalizeAscension(ascensionInput, level),
@@ -1817,7 +1807,7 @@ function createBlankOpening(opts) {
       attrs, base, alloc,
       hp: 0, mp: 0, sp: 0,
       money: 100, reincarnationPoints, destinyPoints,
-      currency: currencyOf(region),
+      currency: 'Z',
       identities: ['平民'], jobs: [],
       skills: {}, equipment: {}, backpack: {}, assets: {},
       登神长阶: normalizeAscension(opts.登神长阶 || opts.stairway, level),
@@ -10903,7 +10893,7 @@ function startPresetToBundle(rawPreset, opts) {
       money: Number(c.money) || 0,
       reincarnationPoints: Number(c.reincarnationPoints) || 1000,
       destinyPoints: Number(c.destinyPoints) || 0,
-      currency: currencyOf(regionGuess),
+      currency: 'Z',
       identities: identityStr.split(/[、,，]/).map(s => s.trim()).filter(Boolean),
       jobs: [],
       skills,
@@ -11523,6 +11513,194 @@ function calcBundleTotalCost(bundle) {
   return { baseCost, itemsCost, totalCost, budget, remaining: budget - totalCost };
 }
 
+/* ---------- 29_geo_link.js ---------- */
+/* =============================================================
+ * 29_geo_link.js · 聊天变量地理 → 地域快捷填充
+ * 数据源：chat 变量 poem_geo（阿斯塔利亚）/ poem_geo_east（东方大陆），
+ * 由「地理注入」系列脚本写入；变量缺失时 UI 回落内置 REGIONS。
+ * 货币口径：v2.7.0 起开局统一基准货币 Z，不再随地域变更。
+ * ============================================================= */
+
+const GEO_SOURCES = [
+  { key: 'poem_geo', stateKey: 'poem_geo_state', label: '阿斯塔利亚', rootAlias: '阿斯塔利亚' },
+  { key: 'poem_geo_east', stateKey: 'poem_geo_east_state', label: '东方大陆', rootAlias: '' },
+];
+
+let GEO_CACHE = { model: null };
+
+function resetGeoModel() { GEO_CACHE = { model: null }; }
+
+function readChatVariablesRaw() {
+  const TH = getTavernHelper();
+  try { if (TH && typeof TH.getVariables === 'function') return TH.getVariables({ type: 'chat' }) || {}; } catch (e) { /* ignore */ }
+  try { if (typeof getVariables === 'function') return getVariables({ type: 'chat' }) || {}; } catch (e) { /* ignore */ }
+  try {
+    const hw = getHostWindow();
+    if (hw && typeof hw.getVariables === 'function') return hw.getVariables({ type: 'chat' }) || {};
+  } catch (e) { /* ignore */ }
+  try {
+    const ctx = getSillyTavernContext();
+    if (ctx.chatMetadata && ctx.chatMetadata.variables) return ctx.chatMetadata.variables || {};
+  } catch (e) { /* ignore */ }
+  return {};
+}
+
+/* 纯函数：chat 变量 → 级联模型（可在 Node 里单测） */
+function buildGeoModel(vars) {
+  const model = {
+    ok: false, sources: [], nodes: new Map(), children: new Map(),
+    byName: new Map(), names: [], states: {},
+    badge: '', badgeTitle: '', total: 0,
+  };
+  if (!vars || typeof vars !== 'object') return model;
+
+  const allRoots = [];
+  GEO_SOURCES.forEach(src => {
+    const raw = vars[src.key];
+    if (!raw || !Array.isArray(raw.p) || !raw.p.length) return;
+    const created = [];
+    raw.p.forEach(row => {
+      if (!Array.isArray(row) || row.length < 6 || !row[0]) return;
+      const uid = src.key + ':' + row[0];
+      if (model.nodes.has(uid)) return;
+      const node = {
+        uid, id: String(row[0]), name: String(row[1] || row[0]),
+        level: Number(row[2]) || 0, imp: Number(row[3]) || 1,
+        brief: String(row[4] || ''), parentRaw: row[5] ? String(row[5]) : '',
+        parentUid: '', polity: !!row[6], nx: row[7], ny: row[8],
+        detail: String(row[9] || ''),
+        srcKey: src.key, srcLabel: src.label, rootAlias: src.rootAlias || '',
+      };
+      model.nodes.set(uid, node);
+      if (node.name && !model.byName.has(node.name)) model.byName.set(node.name, uid);
+      created.push(node);
+    });
+    if (!created.length) return;
+    const srcRoots = [];
+    created.forEach(n => {
+      const pu = n.parentRaw ? (src.key + ':' + n.parentRaw) : '';
+      n.parentUid = (pu && model.nodes.has(pu)) ? pu : '';
+      delete n.parentRaw;
+      if (!n.parentUid) srcRoots.push(n.uid);
+      else {
+        if (!model.children.has(pu)) model.children.set(pu, []);
+        model.children.get(pu).push(n.uid);
+      }
+    });
+    model.states[src.key] = vars[src.stateKey] || null;
+    model.sources.push({ key: src.key, label: src.label, count: created.length, ver: String(raw.v || ''), roots: srcRoots });
+    allRoots.push(...srcRoots);
+  });
+
+  model.total = model.nodes.size;
+  model.ok = model.sources.length > 0;
+  model.children.set('', allRoots);
+
+  /* 子节点排序：重要度优先，再按中文名 */
+  model.children.forEach(arr => {
+    arr.sort((a, b) => {
+      const A = model.nodes.get(a), B = model.nodes.get(b);
+      return ((B && B.imp) || 0) - ((A && A.imp) || 0)
+        || String((A && A.name) || '').localeCompare(String((B && B.name) || ''), 'zh');
+    });
+  });
+
+  model.names = Array.from(model.byName.keys())
+    .sort((a, b) => a.localeCompare(b, 'zh'));
+
+  model.badge = '变量地理 ' + model.sources.map(s => `${s.label} ${s.count}`).join(' · ');
+  model.badgeTitle = model.sources.map(s => `${s.key} v${s.ver || '?'}`).join(' / ');
+  return model;
+}
+
+function ensureGeoModel(force) {
+  if (!force && GEO_CACHE.model) return GEO_CACHE.model;
+  let vars = {};
+  try { vars = readChatVariablesRaw() || {}; } catch (e) { vars = {}; }
+  GEO_CACHE = { model: buildGeoModel(vars) };
+  return GEO_CACHE.model;
+}
+
+function geoChildren(model, uid) {
+  return (model && model.children && model.children.get(uid || '')) || [];
+}
+
+function geoChain(model, uid) {
+  const out = [];
+  let cur = uid, guard = 0;
+  while (cur && model.nodes.has(cur) && guard++ < 60) {
+    out.unshift(cur);
+    cur = model.nodes.get(cur).parentUid;
+  }
+  return out;
+}
+
+/* 层级串：大陆-势力-地块-城镇-……（根节点「大陆」显示为阿斯塔利亚） */
+function geoPlaceString(model, uid) {
+  const names = geoChain(model, uid).map(u => {
+    const n = model.nodes.get(u);
+    return (n.level === 0 && n.name === '大陆' && n.rootAlias) ? n.rootAlias : n.name;
+  });
+  return names.filter(Boolean).join('-');
+}
+
+function geoAncestor(model, uid, test) {
+  let cur = uid, guard = 0;
+  while (cur && model.nodes.has(cur) && guard++ < 60) {
+    const n = model.nodes.get(cur);
+    if (test(n)) return n;
+    cur = n.parentUid;
+  }
+  return null;
+}
+
+/* 城镇节点：链上最近的「父级是 L2 地块」的节点（不依赖 level 字段，东方子场所 level 不严格） */
+function geoTownNode(model, uid) {
+  const chain = geoChain(model, uid);
+  for (let i = chain.length - 1; i >= 1; i--) {
+    const n = model.nodes.get(chain[i]);
+    const p = n.parentUid ? model.nodes.get(n.parentUid) : null;
+    if (p && p.level === 2) return n;
+  }
+  return null;
+}
+
+/* 地块节点：链上最近的 L2 地理地块（跳过作为政权的节点，如西大陆鼠族王国 polity=1 挂在恒风草原下） */
+function geoBlockNode(model, uid, faction) {
+  let cur = uid, guard = 0;
+  while (cur && model.nodes.has(cur) && guard++ < 60) {
+    const n = model.nodes.get(cur);
+    if (n.level === 2 && (!faction || n.uid !== faction.uid)) return n;
+    cur = n.parentUid;
+  }
+  return null;
+}
+
+/* 变量节点 → REGIONS 同形档案（货币统一 Z；不携带物价/危险等经济档案） */
+function geoRegionMeta(model, uid) {
+  const node = model.nodes.get(uid) || {};
+  const faction = geoAncestor(model, uid, n => n.polity || n.level === 1);
+  const block = geoBlockNode(model, uid, faction);
+  const town = geoTownNode(model, uid);
+  const chain = geoChain(model, uid);
+  const rootN = chain.length ? model.nodes.get(chain[0]) : null;
+  const posTown = town ? chain.indexOf(town.uid) : -1;
+  const isDeeper = !!(town && chain.length - 1 > posTown);
+  return {
+    id: 'geo_' + (node.id || ''),
+    source: node.srcKey || '',
+    大陆: rootN ? ((rootN.name === '大陆' && rootN.rootAlias) ? rootN.rootAlias : rootN.name) : '',
+    方位: block ? block.name : '',
+    势力: faction ? faction.name : (node.name || ''),
+    货币: 'Z',
+    城市: town ? town.name : '',
+    场所: isDeeper ? node.name : '',
+    geoNodeId: node.id || '',
+    geoBrief: node.brief || '',
+    geoDetail: node.detail || '',
+  };
+}
+
 /* ---------- 30_ui.js ---------- */
 /* =============================================================
  * 30_ui.js · 面板（手机端优先 · 自定义开局 + 命定造物 + 分前缀世界书 + 提示词）
@@ -11827,13 +12005,9 @@ function buildLevelOptionsHtml(selectedLevel) {
 function buildTalentOptionsHtml(selectedTalent) {
   const selSpec = typeof resolveTalentSpec === 'function' ? resolveTalentSpec(selectedTalent || 'cs_putong') : null;
   const selId = selSpec ? selSpec.id : 'cs_putong';
-  const csTalentOptions = (typeof CUSTOM_START_TALENT_LIST !== 'undefined' ? CUSTOM_START_TALENT_LIST : []).map(
+  return (typeof CUSTOM_START_TALENT_LIST !== 'undefined' ? CUSTOM_START_TALENT_LIST : []).map(
     t => `<option value="${esc(t.id)}"${t.id === selId ? ' selected' : ''}>${esc(t.name)}（${t.points}点 / 耗${t.cost}）</option>`
   ).join('');
-  const classicOptions = (typeof TALENTS !== 'undefined' ? TALENTS : []).map(
-    t => `<option value="${esc(t.id)}"${t.id === selId ? ' selected' : ''}>${esc(t.name)}（${t.min}-${t.max}点）</option>`
-  ).join('');
-  return `<optgroup label="原版自定义开局天赋">${csTalentOptions}</optgroup><optgroup label="经典建角档位">${classicOptions}</optgroup>`;
 }
 
 function buildPanelHtml() {
@@ -12435,8 +12609,8 @@ function attrBars(attrs) {
   }).join('')}</div>`;
 }
 
-function itemRow(name, meta) {
-  return `<li><span class="do-item-name">${esc(name)}</span><span class="do-item-meta">${esc(meta)}</span></li>`;
+function itemRow(name, meta, title) {
+  return `<li${title ? ` title="${esc(title)}"` : ''}><span class="do-item-name">${esc(name)}</span><span class="do-item-meta">${esc(meta)}</span></li>`;
 }
 
 function renderSheet(b) {
@@ -12474,7 +12648,7 @@ function renderSheet(b) {
       <span>·</span>
       <span>${esc(h.genderLabel || (h.gender === 'female' ? '女' : '男'))} / ${h.age}岁</span>
       <span>·</span>
-      <span>${h.money}Z ${esc(h.currency || '')}</span>
+      <span>${h.money}Z${h.currency && h.currency !== 'Z' ? '（' + esc(h.currency) + '）' : ''}</span>
     </div>
 
     ${attrBars(h.attrs)}
@@ -12500,7 +12674,7 @@ function renderSheet(b) {
     ${(h.登神长阶 && h.登神长阶.是否开启) ? `<div class="do-sec"><h4>登神长阶</h4><ul>
       ${h.登神长阶.神位 ? itemRow('神位', h.登神长阶.神位) : ''}
       ${(h.登神长阶.神国 && (h.登神长阶.神国.名称 || h.登神长阶.神国.描述)) ? itemRow('神国 · ' + (h.登神长阶.神国.名称 || '未命名'), h.登神长阶.神国.描述 || '') : ''}
-      ${Object.entries(h.登神长阶.法则 || {}).map(([n, eff]) => itemRow('法则 · ' + n, effectText(eff))).join('')}
+      ${Object.entries(h.登神长阶.法则 || {}).map(([n, eff]) => itemRow('法则', n, effectText(eff))).join('')}
       ${Object.entries(h.登神长阶.权能 || {}).map(([n, eff]) => itemRow('权能 · ' + n, effectText(eff))).join('')}
       ${Object.entries(h.登神长阶.要素 || {}).map(([n, eff]) => itemRow('要素 · ' + n, effectText(eff))).join('')}
       ${(!h.登神长阶.神位 && !(h.登神长阶.神国 && h.登神长阶.神国.名称) && !Object.keys(h.登神长阶.法则 || {}).length && !Object.keys(h.登神长阶.权能 || {}).length && !Object.keys(h.登神长阶.要素 || {}).length) ? '<li><span class="do-item-name">已开启</span><span class="do-item-meta">Lv.13+ 自动激活</span></li>' : ''}
@@ -12949,13 +13123,121 @@ async function renderAssembleSection() {
   }).join('');
 }
 
+/* =============================================================
+ * 地域快捷填充 · 聊天变量地理级联（poem_geo / poem_geo_east）
+ * 变量缺失时自动回落到内置 REGIONS 单选；开局货币统一 Z
+ * ============================================================= */
+const GEO_UI = { sel: { l0: '', l1: '', l2: '', l3: '', l4: '' } };
+
+function geoRootDisplay(n) {
+  return (n && n.level === 0 && n.name === '大陆' && n.rootAlias) ? n.rootAlias : (n ? n.name : '');
+}
+
+function geoOptionList(model, uids, selUid, emptyLabel) {
+  const opts = [];
+  if (emptyLabel != null) opts.push(`<option value="">${esc(emptyLabel)}</option>`);
+  (uids || []).forEach(uid => {
+    const n = model.nodes.get(uid);
+    if (!n) return;
+    const mark = n.imp >= 3 ? '★' : (n.imp >= 2 ? '·' : '');
+    opts.push(`<option value="${esc(uid)}"${uid === selUid ? ' selected' : ''}>${mark}${esc(geoRootDisplay(n))}</option>`);
+  });
+  return opts.join('');
+}
+
+function geoCascadeHtml(model) {
+  const labels = ['大陆', '势力 / 区域', '地块 / 行省', '城镇 / 据点', '子场所'];
+  const empties = ['— 选择大陆 —', '（不限定）', '（不限定）', '（不限定）', '（不限定）'];
+  let html = '';
+  let parent = '';
+  for (let i = 0; i < 5; i++) {
+    if (i > 0 && !parent) break;
+    const kids = geoChildren(model, parent);
+    if (i > 0 && !kids.length) break;
+    const cur = GEO_UI.sel['l' + i];
+    const selUid = (cur && model.nodes.has(cur) && kids.indexOf(cur) >= 0) ? cur : (i === 0 ? (kids[0] || '') : '');
+    html += `<label class="do-field"><span>${labels[i]}</span>
+      <select class="do-select" data-geo-level="${i}">${geoOptionList(model, kids, selUid, empties[i])}</select></label>`;
+    parent = selUid;
+  }
+  return html;
+}
+
+function renderGeoQuickFill(b) {
+  const model = ensureGeoModel(false);
+  if (!model.ok) {
+    const regionOptions = REGIONS.map(r => `<option value="${esc(r.id)}"${b && b.world && b.world.region && b.world.region.id === r.id ? ' selected' : ''}>${esc(r.大陆)}·${esc(r.势力)}</option>`).join('');
+    return `
+    <div class="do-geo-box" data-geo-box>
+      <div class="do-geo-head"><span>地域快捷填充</span>
+        <button type="button" class="do-mini" data-act="geo-refresh">↻ 变量</button></div>
+      <label class="do-field"><span>内置地域（未读到聊天地理变量）</span>
+        <select class="do-select" data-region-quick><option value="">— 选择地域填入地点 —</option>${regionOptions}</select></label>
+      <p class="do-hint">当前对话没有可读的 poem_geo / poem_geo_east 变量：打开带「地理注入」脚本的聊天后再点「↻ 变量」，即可改从两大洲 200+ 真实地点逐级选择。</p>
+    </div>`;
+  }
+  return `
+    <div class="do-geo-box" data-geo-box>
+      <div class="do-geo-head"><span>地域快捷填充</span>
+        <button type="button" class="do-mini" data-act="geo-refresh">↻ 变量</button></div>
+      <div class="do-grid two">${geoCascadeHtml(model)}</div>
+    </div>`;
+}
+
+function refreshGeoBox() {
+  if (!UI.root) return;
+  const box = UI.root.querySelector('[data-geo-box]');
+  if (!box) return;
+  box.outerHTML = renderGeoQuickFill(UI.state.bundle);
+}
+
+function applyGeoNode(uid) {
+  const model = ensureGeoModel(false);
+  const node = model.ok ? model.nodes.get(uid) : null;
+  if (!node) return;
+  const b = UI.state.bundle;
+  if (!b) return;
+  const place = geoPlaceString(model, uid);
+  const meta = geoRegionMeta(model, uid);
+  b.world.region = meta;
+  b.world.city = meta.城市;
+  b.world.spot = meta.场所;
+  b.world.地点 = place;
+  b.hero.currency = 'Z';
+  const locInp = UI.root ? UI.root.querySelector('[data-path="world.地点"]') : null;
+  if (locInp) locInp.value = place;
+  toast(`已填入地域「${node.name}」`, 2000);
+}
+
+function geoSetSelFromUid(model, uid) {
+  const chain = geoChain(model, uid);
+  GEO_UI.sel = {
+    l0: chain[0] || '', l1: chain[1] || '', l2: chain[2] || '',
+    l3: chain[3] || '', l4: chain[4] || '',
+  };
+}
+
+function handleGeoCascadeChange(el) {
+  const model = ensureGeoModel(false);
+  if (!model.ok) return;
+  const lv = Number(el.dataset.geoLevel);
+  const sel = { l0: '', l1: '', l2: '', l3: '', l4: '' };
+  for (let i = 0; i < lv; i++) {
+    const prevEl = UI.root ? UI.root.querySelector(`[data-geo-level="${i}"]`) : null;
+    sel['l' + i] = prevEl ? prevEl.value : '';
+  }
+  sel['l' + lv] = el.value;
+  GEO_UI.sel = sel;
+  if (el.value && lv >= 1) applyGeoNode(el.value);
+  refreshGeoBox();
+}
+
 function renderEdit(b) {
   const host = UI.root.querySelector('[data-edit-body]');
   if (!host) return;
   if (!b) { host.innerHTML = '<p class="do-none">还没有开局配置，正在初始化…</p>'; return; }
   const h = b.hero;
   const talentKey = (h.talent && h.talent.id) || h.talentLevel || 'cs_putong';
-  const regionOptions = REGIONS.map(r => `<option value="${esc(r.id)}"${b.world && b.world.region && b.world.region.id === r.id ? ' selected' : ''}>${esc(r.大陆)}·${esc(r.势力)}</option>`).join('');
   const originOptions = ORIGINS.map(o => `<option value="${esc(o.id)}">${esc(o.name)}（${esc(o.身份.join('、'))}）</option>`).join('');
   const genderList = typeof CUSTOM_START_GENDERS !== 'undefined' ? CUSTOM_START_GENDERS : ['男', '女', '自定义'];
   const curGenderLabel = h.genderLabel || (h.gender === 'female' ? '女' : '男');
@@ -12990,12 +13272,9 @@ function renderEdit(b) {
         ${editInput('年龄', 'hero.age', Number(h.age) || 18, 'number')}
         ${editInput('金钱 Z', 'hero.money', Number(h.money) || 0, 'number')}
       </div>
-      <div class="do-grid two">
-        <label class="do-field"><span>地域快捷填充</span>
-          <select class="do-select" data-region-quick><option value="">— 选择地域填入地点与货币 —</option>${regionOptions}</select></label>
-        <label class="do-field"><span>出身快捷填充</span>
-          <select class="do-select" data-origin-quick><option value="">— 选择出身填入身份与职业 —</option>${originOptions}</select></label>
-      </div>
+      ${renderGeoQuickFill(b)}
+      <label class="do-field"><span>出身快捷填充</span>
+        <select class="do-select" data-origin-quick><option value="">— 选择出身填入身份与职业 —</option>${originOptions}</select></label>
       ${editInput('世界·地点', 'world.地点', (b.world && b.world.地点) || '')}
       <div class="do-grid two">
         ${editInput('身份（、分隔）', 'hero.identities', (h.identities || []).join('、'))}
@@ -13143,13 +13422,16 @@ function renderAscensionCard(rawAsc, level) {
     ? normalizeAscension(rawAsc, level)
     : { 是否开启: Number(level) >= 13, 要素: {}, 权能: {}, 法则: {}, 神位: '', 神国: { 名称: '', 描述: '' } };
   const lvNum = Number(level) || 1;
+  const isSeventhTier = lvNum >= 25;
   const summaryParts = [];
   if (asc.是否开启) summaryParts.push('已开启');
   if (Object.keys(asc.要素).length) summaryParts.push(`要素${Object.keys(asc.要素).length}`);
   if (Object.keys(asc.权能).length) summaryParts.push(`权能${Object.keys(asc.权能).length}`);
   if (Object.keys(asc.法则).length) summaryParts.push(`法则${Object.keys(asc.法则).length}`);
-  if (asc.神位) summaryParts.push(`神位:${asc.神位}`);
-  if (asc.神国 && asc.神国.名称) summaryParts.push(`神国:${asc.神国.名称}`);
+  if (isSeventhTier) {
+    if (asc.神位) summaryParts.push(`神位:${asc.神位}`);
+    if (asc.神国 && asc.神国.名称) summaryParts.push(`神国:${asc.神国.名称}`);
+  }
   const badgeText = summaryParts.length ? summaryParts.join(' · ') : '未开启（Lv.13+ 自动启用）';
   const stageButtons = (typeof SEVENTH_TIER_STAGE_META !== 'undefined' ? SEVENTH_TIER_STAGE_META : []).map(
     s => `<button type="button" class="do-mini${s.id === 'new' ? ' primary' : ''}" data-act="asc-stage" data-stage="${esc(s.id)}" title="${esc(s.desc)}">▸ ${esc(s.label)}</button>`
@@ -13167,14 +13449,16 @@ function renderAscensionCard(rawAsc, level) {
       <label class="do-switch" style="margin-top:8px">
         <input type="checkbox" data-asc="是否开启"${asc.是否开启 ? ' checked' : ''}> 是否开启（Lv.13 及以上强制为开启）
       </label>
-      <div class="do-grid two" style="margin-top:6px">
-        <label class="do-field"><span>神位（第7层级/25级）</span>
-          <input class="do-input" data-asc="神位" value="${esc(asc.神位 || '')}" placeholder="如：东方共主 / 无名旅神" spellcheck="false"></label>
-        <label class="do-field"><span>神国名称</span>
-          <input class="do-input" data-asc="神国.名称" value="${esc((asc.神国 && asc.神国.名称) || '')}" placeholder="如：静谧星海" spellcheck="false"></label>
+      <div data-asc-god-tier${isSeventhTier ? '' : ' hidden'}>
+        <div class="do-grid two" style="margin-top:6px">
+          <label class="do-field"><span>神位（第7层级/25级）</span>
+            <input class="do-input" data-asc="神位" value="${esc(asc.神位 || '')}" placeholder="如：东方共主 / 无名旅神" spellcheck="false"></label>
+          <label class="do-field"><span>神国名称</span>
+            <input class="do-input" data-asc="神国.名称" value="${esc((asc.神国 && asc.神国.名称) || '')}" placeholder="如：静谧星海" spellcheck="false"></label>
+        </div>
+        <label class="do-field" style="margin-top:6px"><span>神国描述</span>
+          <textarea class="do-input" rows="2" data-asc="神国.描述" placeholder="神国边界、法则规则与环境说明" spellcheck="false">${esc((asc.神国 && asc.神国.描述) || '')}</textarea></label>
       </div>
-      <label class="do-field"><span>神国描述</span>
-        <textarea class="do-input" rows="2" data-asc="神国.描述" placeholder="神国边界、法则规则与环境说明" spellcheck="false">${esc((asc.神国 && asc.神国.描述) || '')}</textarea></label>
       ${ascSlotHtml('要素', '要素', asc.要素)}
       ${ascSlotHtml('权能', '权能', asc.权能)}
       ${ascSlotHtml('法则', '法则', asc.法则)}
@@ -13218,15 +13502,16 @@ function readAscensionFromDom(level) {
   const godHeadEl = ascCard.querySelector('[data-asc="神位"]');
   const kgNameEl = ascCard.querySelector('[data-asc="神国.名称"]');
   const kgDescEl = ascCard.querySelector('[data-asc="神国.描述"]');
+  const isSeventhTier = Number(level) >= 25;
   return normalizeAscension({
     是否开启: isOpenEl ? !!isOpenEl.checked : false,
     要素: readSlot('要素'),
     权能: readSlot('权能'),
     法则: readSlot('法则'),
-    神位: godHeadEl ? godHeadEl.value : '',
+    神位: isSeventhTier && godHeadEl ? godHeadEl.value : '',
     神国: {
-      名称: kgNameEl ? kgNameEl.value : '',
-      描述: kgDescEl ? kgDescEl.value : '',
+      名称: isSeventhTier && kgNameEl ? kgNameEl.value : '',
+      描述: isSeventhTier && kgDescEl ? kgDescEl.value : '',
     },
   }, level);
 }
@@ -13317,6 +13602,9 @@ function updateEditStats() {
   const level = Math.max(1, Math.min(25, Number(lvEl && lvEl.value) || 1));
   const talEl = UI.root.querySelector('[data-path="hero.talent"]');
   const talent = typeof resolveTalentSpec === 'function' ? resolveTalentSpec((talEl && talEl.value) || 'cs_putong') : { name: '普通', points: 22, cost: 100 };
+
+  const godTierEls = UI.root.querySelectorAll('[data-asc-god-tier]');
+  godTierEls.forEach(el => { el.hidden = level < 25; });
 
   const sumEl = UI.root.querySelector('[data-edit-sum]');
   if (sumEl) {
@@ -14238,6 +14526,14 @@ async function onAction(act, el) {
       break;
     }
     case 'goto-zaowu-lib': switchEditSub('zaowu'); break;
+    case 'geo-refresh': {
+      ensureGeoModel(true);
+      GEO_UI.sel = { l0: '', l1: '', l2: '', l3: '', l4: '' };
+      refreshGeoBox();
+      const m = ensureGeoModel(false);
+      toast(m.ok ? `已重读地理变量：${m.badge}` : '仍未读到 poem_geo / poem_geo_east 聊天变量', 2600);
+      break;
+    }
     case 'assemble-refresh': renderAssembleSection(); break;
     case 'assemble-add':
     case 'assemble-remove': {
@@ -14781,7 +15077,7 @@ async function onAction(act, el) {
         ? target.hero.talentLevel : 'cs_zhuoyue';
       const next = forgeSeventhTierBundle(target, { stage: 'new', talent: keepTalent, keepAscension: true });
       renderAll(next);
-      toast(`已生成合规第七层级 Lv.25（单项≤20）：神位「${next.hero.登神长阶.神位}」· ${Object.keys(next.hero.登神长阶.法则).length} 条法则。可「回填自定义开局」或「只注入登神长阶」。`, 5600);
+      toast('已执行');
       break;
     }
     case 'asc-stage': {
@@ -15353,6 +15649,10 @@ function mountUI() {
       syncForgeRarityOptions();
       return;
     }
+    if (ev.target.matches('[data-geo-level]')) {
+      handleGeoCascadeChange(ev.target);
+      return;
+    }
     if (ev.target.matches('[data-region-quick]')) {
       const reg = REGIONS.find(r => r.id === ev.target.value);
       if (reg && UI.state.bundle) {
@@ -15363,10 +15663,10 @@ function mountUI() {
         UI.state.bundle.world.city = city;
         UI.state.bundle.world.spot = spot;
         UI.state.bundle.world.地点 = place;
-        UI.state.bundle.hero.currency = currencyOf(reg);
+        UI.state.bundle.hero.currency = 'Z';
         const locInp = UI.root.querySelector('[data-path="world.地点"]');
         if (locInp) locInp.value = place;
-        toast(`已填入地域「${reg.势力}」与货币「${reg.货币}」`, 2200);
+        toast(`已填入地域「${reg.势力}」`, 2200);
       }
       return;
     }
@@ -15617,6 +15917,13 @@ const DestinyOpening = {
   pools: { RACES, REGIONS, ORIGINS, TALENTS, CUSTOM_START_TALENT_LIST, HOOKS, SKILLS, WEAPONS, ARMORS, ITEMS, NEWS, MISSIONS, ASCENSION_THEMES, SEVENTH_TIER_STAGE_META },
   rules: RULES,
   registerRace, registerRegion, registerOrigin, registerHook, registerNews,
+
+  /* 聊天变量地理（poem_geo / poem_geo_east）→ 地域快捷填充 */
+  geoLink: {
+    GEO_SOURCES,
+    buildGeoModel, ensureGeoModel, resetGeoModel,
+    geoChildren, geoChain, geoPlaceString, geoAncestor, geoTownNode, geoBlockNode, geoRegionMeta,
+  },
 
   /* 生成与按规则 Roll 属性/设定 */
   generate,
