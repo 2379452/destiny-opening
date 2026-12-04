@@ -2613,6 +2613,7 @@ function cleanBundle(bundle) {
   const b = JSON.parse(JSON.stringify(bundle));
   delete b.opening;
   delete b._assembledCosts;
+  delete b._zaowuRefs;
   return b;
 }
 
@@ -4317,8 +4318,50 @@ function normalizeCharacterProfileFromAI(rawInput, opts) {
   return out;
 }
 
+const OPENING_GEN_SCOPE = ['equipment', 'skill', 'item', 'asset', 'partner', 'background', 'ascension'];
+const OPENING_GEN_LABELS = {
+  equipment: '装备',
+  skill: '技能',
+  item: '道具',
+  asset: '资产',
+  partner: '伙伴',
+  background: '剧情',
+  ascension: '登神长阶',
+};
+
+function normalizeOpeningGenScope(input) {
+  const src = input && typeof input === 'object' ? input : {};
+  const out = {};
+  OPENING_GEN_SCOPE.forEach(k => { out[k] = src[k] !== false; });
+  return out;
+}
+
+function closedAscensionValue() {
+  return {
+    是否开启: false,
+    要素: {},
+    权能: {},
+    法则: {},
+    神位: '',
+    神国: { 名称: '', 描述: '' },
+  };
+}
+
 async function generateFullOpeningWithAI(idea, opts) {
   opts = opts || {};
+  const gen = normalizeOpeningGenScope(opts.generate);
+  const genSelected = OPENING_GEN_SCOPE.filter(k => gen[k]).map(k => OPENING_GEN_LABELS[k]);
+  const genSkipped = OPENING_GEN_SCOPE.filter(k => !gen[k]).map(k => OPENING_GEN_LABELS[k]);
+  const scopeBlock = [
+    '',
+    '【本次生成范围（必须严格遵守）】',
+    genSelected.length ? `只生成：${genSelected.join('、')}。` : '本次不生成任何造物类别，只生成角色基础设定。',
+    genSkipped.length
+      ? `不要生成：${genSkipped.join('、')}。未勾选的类别必须留空：equipments/items/assets/skills/partners 输出 []，background 输出 null，character 不要输出登神长阶。`
+      : '',
+    '不要因为范围限制而省略角色基础设定本身。',
+    '',
+  ].filter(Boolean).join('\n');
   const lore = opts.loreText != null
     ? { text: String(opts.loreText || ''), route: null }
     : await resolveLoreForTask('opening', {
@@ -4360,7 +4403,7 @@ async function generateFullOpeningWithAI(idea, opts) {
     referenceBlock,
     loreBlock,
   });
-  appendExtraBlocksToPrompt(prompt, [contextBlock, referenceBlock]);
+  appendExtraBlocksToPrompt(prompt, [contextBlock, referenceBlock, scopeBlock]);
 
   lastLlmError = '';
   try {
@@ -4371,11 +4414,26 @@ async function generateFullOpeningWithAI(idea, opts) {
       signal: opts.signal,
     });
     const parsed = extractJsonFromText(out.text);
-    if (parsed && parsed.openingText && (!parsed.background || !parsed.background.description)) {
+    if (parsed && typeof parsed === 'object') {
+      if (!gen.equipment) parsed.equipments = [];
+      if (!gen.skill) parsed.skills = [];
+      if (!gen.item) parsed.items = [];
+      if (!gen.asset) parsed.assets = [];
+      if (!gen.partner) parsed.partners = [];
+      if (!gen.background) {
+        parsed.background = null;
+        delete parsed.openingText;
+      }
+      if (!gen.ascension && parsed.character && typeof parsed.character === 'object') {
+        delete parsed.character.登神长阶;
+        delete parsed.character.stairway;
+      }
+    }
+    if (gen.background && parsed && parsed.openingText && (!parsed.background || !parsed.background.description)) {
       parsed.background = Object.assign({ name: parsed.name || '【自定义开局】' }, parsed.background || {}, { description: String(parsed.openingText) });
     }
     let preset = typeof normalizeStartPreset === 'function' ? normalizeStartPreset(parsed) : parsed;
-    if (preset && preset.character && Number(preset.character.level) >= 25 && typeof buildSeventhTierAscension === 'function') {
+    if (gen.ascension && preset && preset.character && Number(preset.character.level) >= 25 && typeof buildSeventhTierAscension === 'function') {
       const rawAsc = preset.character.登神长阶 || preset.character.stairway;
       const norm = typeof normalizeAscension === 'function' ? normalizeAscension(rawAsc, 25) : null;
       const hasContent = !!(norm && norm.神位 && Object.keys(norm.法则 || {}).length);
@@ -4410,11 +4468,22 @@ async function generateFullOpeningWithAI(idea, opts) {
         preset = bundleToStartPreset(finalBundle, { name: preset.name });
       }
     }
+    if (!gen.ascension) {
+      if (finalBundle && finalBundle.hero) {
+        finalBundle.hero.登神长阶 = closedAscensionValue();
+        delete finalBundle.hero.stairway;
+      }
+      if (preset && preset.character) {
+        preset.character.登神长阶 = closedAscensionValue();
+        delete preset.character.stairway;
+      }
+    }
     return {
       ok: true,
       preset,
       bundle: finalBundle,
       librarySave,
+      generate: gen,
       learnedSummary: (refInfo && refInfo.labels) || [],
       loreRoute: summarizeLoreRoute(lore),
       raw: out,
@@ -5108,6 +5177,7 @@ function emitZaowuChange(data) {
 function emptyZaowuLibrary() {
   const library = {};
   ZAOWU_LISTS.forEach(k => { library[k] = []; });
+  library.ascension = [];
   return library;
 }
 
@@ -5181,7 +5251,8 @@ function zaowuStatus() {
     return {
       ok: true,
       count: data.templates.length,
-      libraryCount: ZAOWU_LISTS.reduce((n, k) => n + (data.library[k] || []).length, 0),
+      libraryCount: ZAOWU_LISTS.reduce((n, k) => n + (data.library[k] || []).length, 0)
+        + ((data.library.ascension || []).length),
       byKind: Object.fromEntries(ZAOWU_LISTS.map(k => [k, (data.library[k] || []).length])),
     };
   } catch (e) {
@@ -5198,6 +5269,7 @@ function normalizeZaowu(raw) {
   const lib = isPlainObject(raw.library) ? raw.library : {};
   const library = {};
   ZAOWU_LISTS.forEach(k => { library[k] = Array.isArray(lib[k]) ? lib[k] : []; });
+  library.ascension = Array.isArray(lib.ascension) ? lib.ascension : [];
   const templates = Array.isArray(raw.templates) ? raw.templates : [];
   return Object.assign({}, raw, { schemaVersion: ZAOWU_SCHEMA, library, templates });
 }
@@ -5426,6 +5498,110 @@ async function zaowuUpdateLibraryEntry(kind, id, payload) {
   }
 }
 
+/* ---------- 登神长阶独立收藏库 ---------- */
+function normalizeAscensionLibraryPayload(raw) {
+  const src = isPlainObject(raw) ? raw : {};
+  const rawAsc = isPlainObject(src.登神长阶) ? src.登神长阶 : src;
+  const level = Math.max(1, Math.min(25, Number(src.level) || 25));
+  const asc = typeof normalizeAscension === 'function'
+    ? normalizeAscension(rawAsc, level)
+    : rawAsc;
+  const kingdom = isPlainObject(asc.神国) ? asc.神国 : { 名称: '', 描述: '' };
+  const name = String(src.name || ('登神长阶 · ' + (asc.神位 || kingdom.名称 || '未命名'))).trim();
+  return {
+    name,
+    level,
+    神位: String(asc.神位 || ''),
+    要素: cloneJson(asc.要素 || {}),
+    权能: cloneJson(asc.权能 || {}),
+    法则: cloneJson(asc.法则 || {}),
+    神国: { 名称: String(kingdom.名称 || ''), 描述: String(kingdom.描述 || '') },
+  };
+}
+
+function checkAscensionLibraryPayload(p) {
+  return isPlainObject(p) && STR(p.name)
+    && isPlainObject(p.要素) && isPlainObject(p.权能) && isPlainObject(p.法则)
+    && isPlainObject(p.神国) && typeof p.神国.名称 === 'string' && typeof p.神国.描述 === 'string'
+    && typeof p.神位 === 'string';
+}
+
+function addAscensionToLibrary(library, payload) {
+  if (!isPlainObject(library)) return false;
+  if (!Array.isArray(library.ascension)) library.ascension = [];
+  const p = normalizeAscensionLibraryPayload(payload);
+  if (!checkAscensionLibraryPayload(p)) return false;
+  if (library.ascension.some(e => payloadFingerprint(e.payload) === payloadFingerprint(p))) return false;
+  library.ascension.unshift({
+    id: uid('ascension:' + p.name + ':' + p.神位),
+    payload: cloneJson(p),
+    updatedAt: new Date().toISOString(),
+  });
+  return true;
+}
+
+async function zaowuListAscensionLibrary() {
+  try {
+    const data = readZaowuSync();
+    return { ok: true, entries: Array.isArray(data.library.ascension) ? data.library.ascension : [] };
+  } catch (e) {
+    return { ok: false, reason: e && e.message ? e.message : String(e), entries: [] };
+  }
+}
+
+async function zaowuAddAscensionEntry(raw) {
+  const p = normalizeAscensionLibraryPayload(raw);
+  if (!checkAscensionLibraryPayload(p)) return { ok: false, reason: '登神长阶字段不完整（需要要素/权能/法则/神国/神位）' };
+  try {
+    let added = false;
+    let entry = null;
+    await updateZaowu(data => {
+      const before = (data.library.ascension || []).length;
+      if (addAscensionToLibrary(data.library, p)) {
+        added = true;
+        entry = data.library.ascension[0];
+      }
+      if (!added && before === (data.library.ascension || []).length) entry = null;
+    });
+    return added ? { ok: true, added: true, entry } : { ok: true, added: false, reason: '收藏库已有相同的登神长阶' };
+  } catch (e) {
+    return { ok: false, reason: e && e.message ? e.message : String(e) };
+  }
+}
+
+async function zaowuUpdateAscensionEntry(id, raw) {
+  const p = normalizeAscensionLibraryPayload(raw);
+  if (!checkAscensionLibraryPayload(p)) return { ok: false, reason: '登神长阶字段不完整' };
+  try {
+    let updated = false;
+    await updateZaowu(data => {
+      const hit = (data.library.ascension || []).find(e => e.id === id);
+      if (hit) {
+        hit.payload = cloneJson(p);
+        hit.updatedAt = new Date().toISOString();
+        updated = true;
+      }
+    });
+    return updated ? { ok: true } : { ok: false, reason: '找不到该登神长阶条目' };
+  } catch (e) {
+    return { ok: false, reason: e && e.message ? e.message : String(e) };
+  }
+}
+
+async function zaowuRemoveAscensionEntry(id) {
+  try {
+    let removed = false;
+    await updateZaowu(data => {
+      const before = (data.library.ascension || []).length;
+      data.library.ascension = (data.library.ascension || []).filter(e => e.id !== id);
+      removed = before !== data.library.ascension.length;
+    });
+    return removed ? { ok: true } : { ok: false, reason: '找不到该登神长阶条目' };
+  } catch (e) {
+    return { ok: false, reason: e && e.message ? e.message : String(e) };
+  }
+}
+
 /* ---------- 4. 开局 → 命定造物 payload ---------- */
 function zaowuCost(kind, meta, seed) {
   const type = String((meta && (meta.类型 || meta.type)) || '');
@@ -5447,7 +5623,9 @@ function zaowuCost(kind, meta, seed) {
 function equipToZaowu(name, e, seed) {
   return {
     name,
-    cost: e.cost != null ? Number(e.cost) : zaowuCost('equipment', e, seed + name),
+    cost: typeof getLowestRarityCost === 'function'
+      ? getLowestRarityCost('equipment', e.品质 || e.rarity || 'common')
+      : (e.cost != null ? Number(e.cost) : 5),
     rarity: RARITY_KEY[e.品质] || e.rarity || 'common',
     type: e.类型 || e.type || '杂项',
     tag: Array.isArray(e.标签) ? e.标签.slice() : (Array.isArray(e.tag) ? e.tag.slice() : []),
@@ -5459,7 +5637,9 @@ function equipToZaowu(name, e, seed) {
 function itemToZaowu(name, it, seed) {
   return {
     name,
-    cost: it.cost != null ? Number(it.cost) : zaowuCost('item', it, seed + name),
+    cost: typeof getLowestRarityCost === 'function'
+      ? getLowestRarityCost('item', it.品质 || it.rarity || 'common')
+      : (it.cost != null ? Number(it.cost) : 5),
     rarity: RARITY_KEY[it.品质] || it.rarity || 'common',
     type: it.类型 || it.type || '杂项',
     tag: Array.isArray(it.标签) ? it.标签.slice() : (Array.isArray(it.tag) ? it.tag.slice() : []),
@@ -5472,7 +5652,9 @@ function itemToZaowu(name, it, seed) {
 function skillToZaowu(name, s, seed) {
   return {
     name,
-    cost: s.cost != null ? Number(s.cost) : zaowuCost('skill', s, seed + name),
+    cost: typeof getLowestRarityCost === 'function'
+      ? getLowestRarityCost('skill', s.品质 || s.rarity || 'common')
+      : (s.cost != null ? Number(s.cost) : 5),
     rarity: RARITY_KEY[s.品质] || s.rarity || 'common',
     type: s.类型 || s.type || '主动',
     tag: Array.isArray(s.标签) ? s.标签.slice() : (Array.isArray(s.tag) ? s.tag.slice() : []),
@@ -6193,7 +6375,7 @@ async function saveGeneratedOpeningProductsToLibrary(presetInput, opts) {
     ['partners', 'partner'],
   ];
 
-  const byKind = { equipment: 0, item: 0, asset: 0, skill: 0, partner: 0, background: 0 };
+  const byKind = { equipment: 0, item: 0, asset: 0, skill: 0, partner: 0, background: 0, ascension: 0 };
   const pending = [];
 
   listKeyToKind.forEach(([arrKey, kind]) => {
@@ -6215,6 +6397,23 @@ async function saveGeneratedOpeningProductsToLibrary(presetInput, opts) {
     if (checkZaowuPayload('background', bgPayload)) pending.push(['background', bgPayload]);
   }
 
+  let pendingAsc = null;
+  const char = isPlainObject(preset.character) ? preset.character : {};
+  const rawAsc = char.登神长阶 || char.stairway;
+  if (rawAsc && typeof normalizeAscension === 'function') {
+    const asc = normalizeAscension(rawAsc, Number(char.level) || 1);
+    const hasContent = asc.神位 || Object.keys(asc.要素 || {}).length || Object.keys(asc.权能 || {}).length
+      || Object.keys(asc.法则 || {}).length || (asc.神国 && (asc.神国.名称 || asc.神国.描述));
+    if (asc.是否开启 && hasContent) {
+      const ascPayload = normalizeAscensionLibraryPayload({
+        name: '登神长阶 · ' + (asc.神位 || (asc.神国 && asc.神国.名称) || '未命名'),
+        level: char.level,
+        登神长阶: asc,
+      });
+      if (checkAscensionLibraryPayload(ascPayload)) pendingAsc = ascPayload;
+    }
+  }
+
   const st = zaowuStatus();
   if (!st.ok || opts.saveToLibrary === false) {
     return {
@@ -6223,7 +6422,7 @@ async function saveGeneratedOpeningProductsToLibrary(presetInput, opts) {
       reason: opts.saveToLibrary === false ? '未开启自动存入自定义类' : st.reason,
       savedCount: 0,
       skippedCount: 0,
-      totalProducts: pending.length,
+      totalProducts: pending.length + (pendingAsc ? 1 : 0),
       byKind,
       preset,
     };
@@ -6241,13 +6440,21 @@ async function saveGeneratedOpeningProductsToLibrary(presetInput, opts) {
           skippedCount++;
         }
       });
+      if (pendingAsc) {
+        if (addAscensionToLibrary(data.library, pendingAsc)) {
+          savedCount++;
+          byKind.ascension = (byKind.ascension || 0) + 1;
+        } else {
+          skippedCount++;
+        }
+      }
     });
     return {
       ok: true,
       savedToStorage: true,
       savedCount,
       skippedCount,
-      totalProducts: pending.length,
+      totalProducts: pending.length + (pendingAsc ? 1 : 0),
       byKind,
       preset,
     };
@@ -11111,10 +11318,22 @@ function ensureAssembleBundle(bundle) {
   b.hero.assets = isPlainObject(b.hero.assets) ? b.hero.assets : {};
   b.relations = isPlainObject(b.relations) ? b.relations : {};
   b.background = isPlainObject(b.background) ? b.background : { name: '【自定义开局】', description: '' };
+  b._zaowuRefs = isPlainObject(b._zaowuRefs) ? b._zaowuRefs : {};
   return b;
 }
 
-function spliceZaowuIntoBundle(bundle, kind, payload) {
+function zaowuBundleMap(b, kind) {
+  if (!b || !b.hero) return null;
+  if (kind === 'equipment') return b.hero.equipment;
+  if (kind === 'skill') return b.hero.skills;
+  if (kind === 'item') return b.hero.backpack;
+  if (kind === 'asset') return b.hero.assets;
+  if (kind === 'partner') return b.relations;
+  return null;
+}
+
+function spliceZaowuIntoBundle(bundle, kind, payload, opts) {
+  opts = opts || {};
   if (!ZAOWU_LISTS.includes(kind)) return { ok: false, reason: '未知造物类别：' + kind };
   if (!isPlainObject(payload) || !String(payload.name || '').trim()) {
     return { ok: false, reason: '造物条目缺少名称' };
@@ -11122,26 +11341,47 @@ function spliceZaowuIntoBundle(bundle, kind, payload) {
   const b = ensureAssembleBundle(bundle);
   if (!b) return { ok: false, reason: '当前开局数据未初始化' };
   const name = String(payload.name).trim();
+  const entryId = opts.id != null ? String(opts.id) : '';
+  const refs = b._zaowuRefs;
+  let key = name;
+
+  if (kind === 'equipment' || kind === 'skill' || kind === 'item' || kind === 'asset' || kind === 'partner') {
+    const map = zaowuBundleMap(b, kind);
+    const refKey = entryId && refs[kind] && refs[kind][entryId];
+    if (refKey && Object.prototype.hasOwnProperty.call(map, refKey)) {
+      key = refKey;
+    } else {
+      let n = 2;
+      while (Object.prototype.hasOwnProperty.call(map, key)) {
+        key = `${name} · ${n}`;
+        n++;
+      }
+    }
+    if (entryId) {
+      refs[kind] = refs[kind] || {};
+      refs[kind][entryId] = key;
+    }
+  }
 
   if (kind === 'equipment') {
     const map = zaowuEntryToStatMap([payload], 'equipment');
-    b.hero.equipment[name] = map[name];
+    b.hero.equipment[key] = map[name];
   } else if (kind === 'skill') {
     const map = zaowuEntryToStatMap([payload], 'skill');
-    b.hero.skills[name] = map[name];
+    b.hero.skills[key] = map[name];
   } else if (kind === 'item') {
     const map = zaowuEntryToStatMap([payload], 'item');
-    b.hero.backpack[name] = map[name];
+    b.hero.backpack[key] = map[name];
   } else if (kind === 'asset') {
     const map = zaowuEntryToStatMap([payload], 'asset');
-    b.hero.assets[name] = map[name];
+    b.hero.assets[key] = map[name];
   } else if (kind === 'partner') {
     const rel = zaowuPartnerToRelation(payload);
-    b.relations[name] = rel;
+    b.relations[key] = rel;
     if (payload.cost != null) {
       b._assembledCosts = isPlainObject(b._assembledCosts) ? b._assembledCosts : {};
       b._assembledCosts.partner = isPlainObject(b._assembledCosts.partner) ? b._assembledCosts.partner : {};
-      b._assembledCosts.partner[name] = Number(payload.cost) || 0;
+      b._assembledCosts.partner[key] = Number(payload.cost) || 0;
     }
   } else if (kind === 'background') {
     b.background = {
@@ -11152,13 +11392,18 @@ function spliceZaowuIntoBundle(bundle, kind, payload) {
 
   b.hero.customStartRule = true;
   if (typeof recalcHero === 'function') recalcHero(b);
-  return { ok: true, bundle: b, kind, name };
+  return { ok: true, bundle: b, kind, name: key };
 }
 
-function removeZaowuFromBundle(bundle, kind, name) {
+function removeZaowuFromBundle(bundle, kind, name, entryId) {
   const b = ensureAssembleBundle(bundle);
   if (!b) return { ok: false, reason: '当前开局数据未初始化' };
-  const targetName = String(name || '').trim();
+  const refs = b._zaowuRefs;
+  const refKey = entryId && refs[kind] && refs[kind][String(entryId)];
+  const map = zaowuBundleMap(b, kind);
+  const targetName = refKey && map && Object.prototype.hasOwnProperty.call(map, refKey)
+    ? refKey
+    : String(name || '').trim();
   if (kind === 'equipment') delete b.hero.equipment[targetName];
   else if (kind === 'skill') delete b.hero.skills[targetName];
   else if (kind === 'item') delete b.hero.backpack[targetName];
@@ -11172,14 +11417,21 @@ function removeZaowuFromBundle(bundle, kind, name) {
   } else {
     return { ok: false, reason: '未知造物类别：' + kind };
   }
+  if (entryId && refs[kind]) delete refs[kind][String(entryId)];
   if (typeof recalcHero === 'function') recalcHero(b);
   return { ok: true, bundle: b, kind, name: targetName };
 }
 
-function isZaowuInBundle(bundle, kind, payload) {
+function isZaowuInBundle(bundle, kind, payload, entryId) {
   if (!bundle || !bundle.hero || !payload) return false;
   const name = String(payload.name || '').trim();
   if (!name) return false;
+  const refs = bundle._zaowuRefs && bundle._zaowuRefs[kind];
+  if (entryId && refs && refs[String(entryId)]) {
+    const key = refs[String(entryId)];
+    const map = zaowuBundleMap(bundle, kind);
+    if (map && Object.prototype.hasOwnProperty.call(map, key)) return true;
+  }
   if (kind === 'equipment') return !!(bundle.hero.equipment && Object.prototype.hasOwnProperty.call(bundle.hero.equipment, name));
   if (kind === 'skill') return !!(bundle.hero.skills && Object.prototype.hasOwnProperty.call(bundle.hero.skills, name));
   if (kind === 'item') return !!(bundle.hero.backpack && Object.prototype.hasOwnProperty.call(bundle.hero.backpack, name));
@@ -11187,6 +11439,52 @@ function isZaowuInBundle(bundle, kind, payload) {
   if (kind === 'partner') return !!(bundle.relations && Object.prototype.hasOwnProperty.call(bundle.relations, name));
   if (kind === 'background') {
     return !!(bundle.background && bundle.background.description && bundle.background.description === (payload.description || ''));
+  }
+  return false;
+}
+
+/* ---------- 登神长阶独立收藏：拼入 / 移出 / 判断 ---------- */
+function spliceAscensionIntoBundle(bundle, payload, opts) {
+  opts = opts || {};
+  const b = ensureAssembleBundle(bundle);
+  if (!b || !payload) return { ok: false, reason: '当前开局数据未初始化' };
+  const level = b.hero.level;
+  const asc = normalizeAscension(payload, level);
+  b.hero.登神长阶 = asc;
+  if (typeof ascensionToCustomStartStairway === 'function') {
+    b.hero.stairway = ascensionToCustomStartStairway(asc, level);
+  }
+  if (opts.id) {
+    b._zaowuRefs.ascension = b._zaowuRefs.ascension || {};
+    b._zaowuRefs.ascension[String(opts.id)] = 'hero.登神长阶';
+  }
+  if (typeof recalcHero === 'function') recalcHero(b);
+  return { ok: true, bundle: b, kind: 'ascension', name: payload.name || asc.神位 || '登神长阶' };
+}
+
+function removeAscensionFromBundle(bundle, entryId) {
+  const b = ensureAssembleBundle(bundle);
+  if (!b) return { ok: false, reason: '当前开局数据未初始化' };
+  b.hero.登神长阶 = normalizeAscension(null, b.hero.level);
+  if (typeof ascensionToCustomStartStairway === 'function') {
+    b.hero.stairway = ascensionToCustomStartStairway(b.hero.登神长阶, b.hero.level);
+  }
+  if (entryId && b._zaowuRefs.ascension) delete b._zaowuRefs.ascension[String(entryId)];
+  if (typeof recalcHero === 'function') recalcHero(b);
+  return { ok: true, bundle: b, kind: 'ascension' };
+}
+
+function isAscensionInBundle(bundle, payload, entryId) {
+  if (!bundle || !bundle.hero || !payload) return false;
+  if (entryId && bundle._zaowuRefs && bundle._zaowuRefs.ascension && bundle._zaowuRefs.ascension[String(entryId)]) return true;
+  const cur = bundle.hero.登神长阶;
+  if (!cur || !cur.是否开启) return false;
+  const norm = typeof normalizeAscension === 'function' ? normalizeAscension(cur, bundle.hero.level) : cur;
+  const target = typeof normalizeAscension === 'function' ? normalizeAscension(payload, bundle.hero.level) : payload;
+  if (typeof payloadFingerprint === 'function') {
+    const a = payloadFingerprint({ 神位: norm.神位, 要素: norm.要素, 权能: norm.权能, 法则: norm.法则, 神国: norm.神国 });
+    const b = payloadFingerprint({ 神位: target.神位, 要素: target.要素, 权能: target.权能, 法则: target.法则, 神国: target.神国 });
+    return a === b;
   }
   return false;
 }
@@ -11575,6 +11873,16 @@ function buildPanelHtml() {
               <input type="checkbox" data-ai-learn-native checked>
               <span>读取原版自定义开局内置预设与基础设定表供 AI 学习</span>
             </label>
+            <div class="do-field" style="margin-top:8px"><span>一键生成范围（不勾选则本次不生成）</span></div>
+            <div class="do-gen-scope" data-ai-scope>
+              <label class="do-check"><input type="checkbox" data-ai-gen="equipment" checked><span>装备</span></label>
+              <label class="do-check"><input type="checkbox" data-ai-gen="skill" checked><span>技能</span></label>
+              <label class="do-check"><input type="checkbox" data-ai-gen="item" checked><span>道具</span></label>
+              <label class="do-check"><input type="checkbox" data-ai-gen="asset" checked><span>资产</span></label>
+              <label class="do-check"><input type="checkbox" data-ai-gen="partner" checked><span>伙伴</span></label>
+              <label class="do-check"><input type="checkbox" data-ai-gen="background" checked><span>剧情</span></label>
+              <label class="do-check"><input type="checkbox" data-ai-gen="ascension" checked><span>登神长阶</span></label>
+            </div>
             <div class="do-actions">
               <button class="do-btn primary" data-act="ai-gen-opening">✨ AI 生成完整开局</button>
               <button class="do-btn ghost" data-act="goto-lore">📚 选世界书</button>
@@ -11602,16 +11910,16 @@ function buildPanelHtml() {
                 <option value="partner">伙伴</option>
                 <option value="background">开局剧情</option>
               </select></label>
-            <label class="do-field"><span>指定品质（可选）</span>
+            <label class="do-field" data-forge-rarity-field><span>指定品质（可选）</span>
               <select class="do-select" data-forge-rarity>
                 <option value="auto">由 AI 自动决定</option>
-                <option value="common">普通（最低档）</option>
-                <option value="uncommon">优良（最低档）</option>
-                <option value="rare">稀有（最低档）</option>
-                <option value="epic">史诗（最低档）</option>
-                <option value="legendary">传说（最低档）</option>
-                <option value="mythic">神话（最低档）</option>
-                <option value="only">唯一（666点）</option>
+                <option value="common">普通（5 点）</option>
+                <option value="uncommon">优良（20 点）</option>
+                <option value="rare">稀有（35 点）</option>
+                <option value="epic">史诗（80 点）</option>
+                <option value="legendary">传说（150 点）</option>
+                <option value="mythic">神话（300 点）</option>
+                <option value="only">唯一（666 点）</option>
               </select></label>
           </div>
           <label class="do-field" style="margin-top:8px"><span>需求描述</span>
@@ -11966,6 +12274,26 @@ function confirmTwice(key, btn, confirmLabel, onConfirm) {
     UI.confirmTimers.delete(key);
   }, 3000);
   UI.confirmTimers.set(key, timer);
+}
+
+function syncForgeRarityOptions() {
+  if (!UI.root) return;
+  const kindEl = UI.root.querySelector('[data-forge-kind]');
+  const sel = UI.root.querySelector('[data-forge-rarity]');
+  const field = UI.root.querySelector('[data-forge-rarity-field]');
+  if (!kindEl || !sel) return;
+  const kind = kindEl.value;
+  const special = kind === 'partner' || kind === 'background';
+  if (field) field.hidden = special;
+  const fallback = { common: 5, uncommon: 20, rare: 35, epic: 80, legendary: 150, mythic: 300, only: 666 };
+  const table = typeof CUSTOM_START_MIN_COSTS !== 'undefined'
+    ? (kind === 'asset' ? CUSTOM_START_MIN_COSTS.asset : CUSTOM_START_MIN_COSTS.item)
+    : fallback;
+  const order = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic', 'only'];
+  const cur = sel.value || 'auto';
+  sel.innerHTML = '<option value="auto">由 AI 自动决定</option>'
+    + order.map(r => `<option value="${r}">${RARITY_CN[r] || r}（${table[r] != null ? table[r] : fallback[r]} 点）</option>`).join('');
+  sel.value = cur === 'auto' || order.includes(cur) ? cur : 'auto';
 }
 
 function switchTab(name) {
@@ -12412,7 +12740,7 @@ function editRowHtml(kind, name, it) {
   if (it.类型) metaParts.push(it.类型);
   if (effectCount) metaParts.push(effectCount + ' 个效果');
   if (kind === 'backpack' && Number(it.数量) > 1) metaParts.push('×' + it.数量);
-  return `<details class="do-editrow" data-list="${kind}">
+  return `<details class="do-editrow" data-list="${kind}" data-orig-name="${esc(name)}">
     <summary class="do-editrow-head">
       <span class="do-editrow-caret" aria-hidden="true">▸</span>
       <b class="do-editrow-name">${esc(name || ('未命名' + typeLabel))}</b>
@@ -12448,8 +12776,18 @@ function editListRows(kind, label, obj) {
   </div>`;
 }
 
+function syncSelectedVisibility() {
+  if (!UI.root) return;
+  const kind = UI.state.assembleKind || 'equipment';
+  UI.root.querySelectorAll('[data-selected-kind]').forEach(el => {
+    const on = el.dataset.selectedKind === kind;
+    el.hidden = !on;
+  });
+}
+
 async function renderAssembleSection() {
   if (!UI.root) return;
+  syncSelectedVisibility();
   const listEl = UI.root.querySelector('[data-assemble-list]');
   if (!listEl) return;
   const libRes = typeof zaowuListLibrary === 'function'
@@ -12457,22 +12795,63 @@ async function renderAssembleSection() {
     : { ok: false, reason: '造物库未就绪', library: {} };
 
   const lib = libRes.library || {};
+  const ascRes = typeof zaowuListAscensionLibrary === 'function'
+    ? await zaowuListAscensionLibrary()
+    : { ok: false, reason: '收藏库未就绪', entries: [] };
+  const ascEntries = ascRes.entries || [];
   UI.root.querySelectorAll('[data-assemble-kind]').forEach(btn => {
     const k = btn.dataset.assembleKind;
-    const cnt = (lib[k] || []).length;
+    const cnt = k === 'ascension' ? ascEntries.length : (lib[k] || []).length;
     btn.classList.toggle('on', k === UI.state.assembleKind);
-    const label = k === 'partner' ? '伙伴(可选)' : (k === 'background' ? '剧情' : ZAOWU_LABELS[k]);
+    const label = k === 'partner' ? '伙伴(可选)' : (k === 'background' ? '剧情' : (k === 'ascension' ? '登神长阶' : ZAOWU_LABELS[k]));
     btn.textContent = `${label}(${cnt})`;
   });
+
+  const kind = UI.state.assembleKind;
+  const q = UI.state.assembleSearch.trim().toLowerCase();
+
+  if (kind === 'ascension') {
+    if (!ascRes.ok) {
+      listEl.innerHTML = `<p class="do-none">${esc(ascRes.reason || '读取登神长阶收藏库失败')}</p>`;
+      return;
+    }
+    const filtered = ascEntries.filter(e => !q || JSON.stringify(e.payload).toLowerCase().includes(q));
+    if (!filtered.length) {
+      listEl.innerHTML = `<p class="do-none">${q ? '没有匹配的登神长阶。' : '登神长阶收藏库还是空的；在下方的「登神长阶」栏填好后点「收藏当前登神长阶」。'}</p>`;
+      return;
+    }
+    const b = UI.state.bundle;
+    listEl.innerHTML = filtered.map(entry => {
+      const p = entry.payload || {};
+      const inOpening = typeof isAscensionInBundle === 'function' ? isAscensionInBundle(b, p, entry.id) : false;
+      const lawN = Object.keys(p.法则 || {}).length;
+      const elemN = Object.keys(p.要素 || {}).length;
+      const authN = Object.keys(p.权能 || {}).length;
+      const kingdom = p.神国 && p.神国.名称 ? p.神国.名称 : '无神国';
+      return `
+        <div class="do-zw-card" data-assemble-entry="${esc(entry.id)}">
+          <div class="do-zw-head">
+            <b class="do-zw-title">${esc(p.name || '登神长阶')}</b>
+            <div class="do-zw-badges">
+              <em class="do-badge do-badge-base">登神长阶</em>
+              ${p.神位 ? `<em class="do-badge do-badge-custom">${esc(p.神位)}</em>` : ''}
+            </div>
+          </div>
+          <div class="do-zw-meta">神位：${esc(p.神位 || '未填')} · 法则 ${lawN} · 要素 ${elemN} · 权能 ${authN} · 神国：${esc(kingdom)}</div>
+          <div class="do-zw-acts">
+            <button class="do-mini ${inOpening ? 'armed' : 'primary'}" data-act="${inOpening ? 'assemble-remove' : 'assemble-add'}" data-kind="ascension" data-id="${esc(entry.id)}" data-name="${esc(p.name || '登神长阶')}">${inOpening ? '✓ 已拼入（点击移出）' : '＋ 拼入开局'}</button>
+          </div>
+        </div>`;
+    }).join('');
+    return;
+  }
 
   if (!libRes.ok) {
     listEl.innerHTML = `<p class="do-none">${esc(libRes.reason || '未读取到造物库')}；请先去「造物库 & AI 生成」生成或收藏条目。</p>`;
     return;
   }
 
-  const kind = UI.state.assembleKind;
   const entries = lib[kind] || [];
-  const q = UI.state.assembleSearch.trim().toLowerCase();
   const filtered = entries.filter(e => !q || JSON.stringify(e.payload).toLowerCase().includes(q));
 
   if (!filtered.length) {
@@ -12483,7 +12862,7 @@ async function renderAssembleSection() {
   const b = UI.state.bundle;
   listEl.innerHTML = filtered.map(entry => {
     const p = entry.payload || {};
-    const inOpening = typeof isZaowuInBundle === 'function' ? isZaowuInBundle(b, kind, p) : false;
+    const inOpening = typeof isZaowuInBundle === 'function' ? isZaowuInBundle(b, kind, p, entry.id) : false;
     const rar = p.rarity ? (RARITY_CN[p.rarity] || p.rarity) : '';
     const typeLabel = kind === 'partner' ? (p.race || '') : (kind === 'asset' ? (p.类型 || '') : (p.type || ''));
     const effStr = (kind !== 'asset' && kind !== 'partner' && kind !== 'background' && p.effect) ? effectText(p.effect) : '';
@@ -12588,7 +12967,7 @@ function renderEdit(b) {
         <button type="button" class="do-mini" data-act="assemble-refresh" style="margin-left:auto">↻ 刷新库</button>
         <button type="button" class="do-mini primary" data-act="goto-zaowu-lib">✨ 去生成 / 管库</button>
       </div>
-      <p class="do-hint">从「造物库 & AI 生成」中存入的装备、技能、道具、资产、伙伴或剧情，在此一键拼入当前开局。</p>
+      <p class="do-hint">从「造物库 & AI 生成」中存入的装备、技能、道具、资产、伙伴或剧情，在此一键拼入当前开局；下方只显示当前所选分类的已选内容。</p>
       <div class="do-pillbar" data-assemble-kindbar style="margin-top:8px">
         <button class="do-pill on" data-assemble-kind="equipment">装备</button>
         <button class="do-pill" data-assemble-kind="skill">技能</button>
@@ -12596,53 +12975,63 @@ function renderEdit(b) {
         <button class="do-pill" data-assemble-kind="asset">资产</button>
         <button class="do-pill" data-assemble-kind="partner">伙伴(可选)</button>
         <button class="do-pill" data-assemble-kind="background">剧情</button>
+        <button class="do-pill" data-assemble-kind="ascension">登神长阶</button>
       </div>
       <input class="do-input" data-assemble-search value="${esc(UI.state.assembleSearch)}" spellcheck="false" placeholder="搜索造物库条目名称或描述">
       <div class="do-assemble-list" data-assemble-list><p class="do-none">读取造物库中…</p></div>
     </div>
 
-    ${editListRows('equipment', '已选装备', h.equipment)}
-    ${editListRows('skills', '已选技能', h.skills)}
-    ${editListRows('backpack', '已选道具（背包）', h.backpack)}
+    <div class="do-selected-section" data-selected-kind="equipment">${editListRows('equipment', '已选装备', h.equipment)}</div>
+    <div class="do-selected-section" data-selected-kind="skill">${editListRows('skills', '已选技能', h.skills)}</div>
+    <div class="do-selected-section" data-selected-kind="item">${editListRows('backpack', '已选道具（背包）', h.backpack)}</div>
 
-    ${assetsEntries.length ? `
-    <div class="do-card">
-      <div class="do-cardtitle">已选资产 <span class="do-tag">${assetsEntries.length} 项</span></div>
-      ${assetsEntries.map(([name, a]) => `
-        <div class="do-partner-row">
-          <div class="do-partner-main"><b>${esc(name)}</b><span>${esc(a.类型 || '资产')} · ${esc(a.位置 || '')} · ${esc(a.描述 || '')}</span></div>
-          <div class="do-partner-acts"><button class="do-mini danger" data-act="edit-del-asset" data-name="${esc(name)}">✕ 移除</button></div>
-        </div>`).join('')}
-    </div>` : ''}
-
-    <div class="do-card">
-      <div class="do-cardtitle">伙伴 / 关系（可选，非必须） <span class="do-tag">${relEntries.length ? relEntries.length + ' 位' : '未添加'}</span></div>
-      ${relEntries.length ? relEntries.map(([name, npc]) => `
-        <div class="do-partner-row" data-partner-name="${esc(name)}">
-          <div class="do-partner-main">
-            <b>${esc(name)}</b>
-            <span>${esc(npc.种族 || '人类')} · Lv.${npc.等级 || 1}${npc.性格 ? ' · ' + esc(npc.性格) : ''}</span>
-          </div>
-          <div class="do-partner-acts">
-            <span class="do-lbl">好感</span>
-            <input class="do-input" type="number" data-rel-affinity="${esc(name)}" value="${Number(npc.好感度) || 0}">
-            <button class="do-mini danger" data-act="edit-del-rel" data-name="${esc(name)}">✕ 移除</button>
-          </div>
-        </div>`).join('') : '<p class="do-none">当前未添加伙伴（关系不是必须的；如需伙伴可从上方造物库「伙伴(可选)」调取）。</p>'}
+    <div class="do-selected-section" data-selected-kind="asset">
+      <div class="do-card">
+        <div class="do-cardtitle">已选资产 <span class="do-tag">${assetsEntries.length} 项</span></div>
+        ${assetsEntries.length ? assetsEntries.map(([name, a]) => `
+          <div class="do-partner-row">
+            <div class="do-partner-main"><b>${esc(name)}</b><span>${esc(a.类型 || '资产')} · ${esc(a.位置 || '')} · ${esc(a.描述 || '')}</span></div>
+            <div class="do-partner-acts"><button class="do-mini danger" data-act="edit-del-asset" data-name="${esc(name)}">✕ 移除</button></div>
+          </div>`).join('') : '<p class="do-none">暂无资产，可从上方造物库「资产」调取。</p>'}
+      </div>
     </div>
 
-    <div class="do-card">
-      <div class="do-cardtitle">开局剧情背景（可选）</div>
-      <textarea class="do-input" rows="3" data-path="background.description" spellcheck="false" placeholder="留空或从上方造物库「剧情」调取，也可直接写第二人称开局文本">${esc((b.background && b.background.description) || '')}</textarea>
+    <div class="do-selected-section" data-selected-kind="partner">
+      <div class="do-card">
+        <div class="do-cardtitle">伙伴 / 关系（可选，非必须） <span class="do-tag">${relEntries.length ? relEntries.length + ' 位' : '未添加'}</span></div>
+        ${relEntries.length ? relEntries.map(([name, npc]) => `
+          <div class="do-partner-row" data-partner-name="${esc(name)}">
+            <div class="do-partner-main">
+              <b>${esc(name)}</b>
+              <span>${esc(npc.种族 || '人类')} · Lv.${npc.等级 || 1}${npc.性格 ? ' · ' + esc(npc.性格) : ''}</span>
+            </div>
+            <div class="do-partner-acts">
+              <span class="do-lbl">好感</span>
+              <input class="do-input" type="number" data-rel-affinity="${esc(name)}" value="${Number(npc.好感度) || 0}">
+              <button class="do-mini danger" data-act="edit-del-rel" data-name="${esc(name)}">✕ 移除</button>
+            </div>
+          </div>`).join('') : '<p class="do-none">当前未添加伙伴（关系不是必须的；如需伙伴可从上方造物库「伙伴(可选)」调取）。</p>'}
+      </div>
     </div>
 
-    ${renderAscensionCard(h.登神长阶, h.level)}
+    <div class="do-selected-section" data-selected-kind="background">
+      <div class="do-card">
+        <div class="do-cardtitle">开局剧情背景（可选）</div>
+        <textarea class="do-input" rows="3" data-path="background.description" spellcheck="false" placeholder="留空或从上方造物库「剧情」调取，也可直接写第二人称开局文本">${esc((b.background && b.background.description) || '')}</textarea>
+      </div>
+    </div>
+
+    <div class="do-selected-section" data-selected-kind="ascension">
+      ${renderAscensionCard(h.登神长阶, h.level)}
+    </div>
   `;
 
   const json = UI.root.querySelector('[data-edit-json]');
   if (json) json.value = JSON.stringify(cleanBundle(b), null, 2);
   updateEditStats();
   renderAssembleSection();
+  renderAscensionLibrary();
+  syncForgeRarityOptions();
 }
 
 function formatAscensionEffectsText(effMap) {
@@ -12691,7 +13080,6 @@ function renderAscensionCard(rawAsc, level) {
     ? normalizeAscension(rawAsc, level)
     : { 是否开启: Number(level) >= 13, 要素: {}, 权能: {}, 法则: {}, 神位: '', 神国: { 名称: '', 描述: '' } };
   const lvNum = Number(level) || 1;
-  const openAttr = (lvNum >= 13 || asc.是否开启) ? ' open' : '';
   const summaryParts = [];
   if (asc.是否开启) summaryParts.push('已开启');
   if (Object.keys(asc.要素).length) summaryParts.push(`要素${Object.keys(asc.要素).length}`);
@@ -12705,7 +13093,7 @@ function renderAscensionCard(rawAsc, level) {
   ).join('');
 
   return `
-    <details class="do-fold do-card do-asc-card" data-asc-card${openAttr}>
+    <details class="do-fold do-card do-asc-card" data-asc-card open>
       <summary>✨ 登神长阶（Lv.13+ / Lv.25 严格 MVU Zod 格式） <span class="do-tag ${asc.是否开启 ? 'ok' : ''}">${esc(badgeText)}</span></summary>
       <p class="do-hint" style="margin-top:8px">注入 MVU 时自动规范为严格格式（叶子值纯字符串、<code>神国</code> 为 <code>{ 名称, 描述 }</code> 对象、剔除品质/类型/标签等非法字段），防止原版 25 级注入格式校验失败或丢失。</p>
       <div class="do-actions" style="margin-top:8px">
@@ -12727,6 +13115,18 @@ function renderAscensionCard(rawAsc, level) {
       ${ascSlotHtml('要素', '要素', asc.要素)}
       ${ascSlotHtml('权能', '权能', asc.权能)}
       ${ascSlotHtml('法则', '法则', asc.法则)}
+
+      <div class="do-asc-lib" data-asc-lib>
+        <div class="do-cardtitle" style="margin-top:12px">👑 登神长阶收藏库 <span class="do-tag" data-asc-lib-count>读取中…</span></div>
+        <p class="do-hint">把要素 / 权能 / 法则 / 神国 / 神位整套存起来，可载入编辑器，或直接拼入当前开局。</p>
+        <div class="do-actions">
+          <button class="do-btn primary" data-act="asc-lib-save">💾 收藏当前登神长阶</button>
+          <button class="do-btn ghost" data-act="asc-lib-new">＋ 新建空白</button>
+          <button class="do-btn ghost" data-act="asc-lib-refresh">↻ 刷新收藏库</button>
+        </div>
+        <div class="do-list" data-asc-lib-list><p class="do-none">读取中…</p></div>
+      </div>
+
       <div class="do-actions" style="margin-top:10px">
         <button class="do-btn" data-act="inject-asc-only">⚡ 只注入登神长阶</button>
         <button class="do-btn ghost" data-act="arm-asc-post">🕒 踏上旅程后自动补写</button>
@@ -12737,6 +13137,107 @@ function renderAscensionCard(rawAsc, level) {
     </details>
   `;
 }
+
+function readAscensionFromDom(level) {
+  const ascCard = UI.root && UI.root.querySelector('[data-asc-card]');
+  if (!ascCard || typeof normalizeAscension !== 'function') return null;
+  const readSlot = slot => {
+    const out = {};
+    ascCard.querySelectorAll(`.do-asc-row[data-asc-slot="${slot}"]`).forEach(row => {
+      const nm = (row.querySelector('[data-asc-name]') && row.querySelector('[data-asc-name]').value || '').trim();
+      if (!nm) return;
+      const effText = row.querySelector('[data-asc-effects]') ? row.querySelector('[data-asc-effects]').value : '';
+      out[nm] = parseAscensionEffectsText(effText);
+    });
+    return out;
+  };
+  const isOpenEl = ascCard.querySelector('[data-asc="是否开启"]');
+  const godHeadEl = ascCard.querySelector('[data-asc="神位"]');
+  const kgNameEl = ascCard.querySelector('[data-asc="神国.名称"]');
+  const kgDescEl = ascCard.querySelector('[data-asc="神国.描述"]');
+  return normalizeAscension({
+    是否开启: isOpenEl ? !!isOpenEl.checked : false,
+    要素: readSlot('要素'),
+    权能: readSlot('权能'),
+    法则: readSlot('法则'),
+    神位: godHeadEl ? godHeadEl.value : '',
+    神国: {
+      名称: kgNameEl ? kgNameEl.value : '',
+      描述: kgDescEl ? kgDescEl.value : '',
+    },
+  }, level);
+}
+
+function ascensionLibraryPayloadFromBundle(bundle) {
+  if (!bundle || !bundle.hero) return null;
+  const asc = readAscensionFromDom(bundle.hero.level) || bundle.hero.登神长阶;
+  const norm = typeof normalizeAscension === 'function' ? normalizeAscension(asc, bundle.hero.level) : asc;
+  return {
+    name: '登神长阶 · ' + (norm.神位 || (norm.神国 && norm.神国.名称) || '未命名'),
+    level: bundle.hero.level,
+    神位: norm.神位 || '',
+    要素: norm.要素 || {},
+    权能: norm.权能 || {},
+    法则: norm.法则 || {},
+    神国: { 名称: (norm.神国 && norm.神国.名称) || '', 描述: (norm.神国 && norm.神国.描述) || '' },
+  };
+}
+
+async function findAscensionEntry(id) {
+  if (typeof zaowuListAscensionLibrary !== 'function') return null;
+  const res = await zaowuListAscensionLibrary();
+  return (res.entries || []).find(e => e.id === id) || null;
+}
+
+function applyAscensionToBundle(bundle, payload) {
+  if (!bundle || !bundle.hero || !payload) return null;
+  const level = bundle.hero.level;
+  bundle.hero.登神长阶 = normalizeAscension(payload, level);
+  if (typeof ascensionToCustomStartStairway === 'function') {
+    bundle.hero.stairway = ascensionToCustomStartStairway(bundle.hero.登神长阶, level);
+  }
+  if (typeof recalcHero === 'function') recalcHero(bundle);
+  return bundle;
+}
+
+async function renderAscensionLibrary() {
+  if (!UI.root) return;
+  const host = UI.root.querySelector('[data-asc-lib-list]');
+  if (!host) return;
+  const countTag = UI.root.querySelector('[data-asc-lib-count]');
+  const res = typeof zaowuListAscensionLibrary === 'function'
+    ? await zaowuListAscensionLibrary()
+    : { ok: false, reason: '收藏库未就绪', entries: [] };
+  const entries = res.entries || [];
+  if (countTag) countTag.textContent = `${entries.length} 条`;
+  if (!res.ok) {
+    host.innerHTML = `<p class="do-none">${esc(res.reason || '读取收藏库失败')}</p>`;
+    return;
+  }
+  if (!entries.length) {
+    host.innerHTML = '<p class="do-none">还没有收藏。填好上方的要素/权能/法则/神国/神位后，点「收藏当前登神长阶」。</p>';
+    return;
+  }
+  host.innerHTML = entries.map(entry => {
+    const p = entry.payload || {};
+    const lawN = Object.keys(p.法则 || {}).length;
+    const elemN = Object.keys(p.要素 || {}).length;
+    const authN = Object.keys(p.权能 || {}).length;
+    const kingdom = p.神国 && p.神国.名称 ? p.神国.名称 : '无神国';
+    return `<div class="do-row do-asc-lib-row">
+      <div class="do-row-main">
+        <b>${esc(p.name || '登神长阶')}</b>
+        <span>神位：${esc(p.神位 || '未填')} · 法则 ${lawN} · 要素 ${elemN} · 权能 ${authN} · 神国：${esc(kingdom)}</span>
+      </div>
+      <div class="do-row-acts">
+        <button class="do-mini" data-act="asc-lib-load" data-id="${esc(entry.id)}">载入编辑</button>
+        <button class="do-mini primary" data-act="asc-lib-splice" data-id="${esc(entry.id)}">拼入开局</button>
+        <button class="do-mini danger" data-act="asc-lib-del" data-id="${esc(entry.id)}">删除</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
 
 function updateEditStats() {
   if (!UI.root) return;
@@ -12824,14 +13325,28 @@ function rebuildEditList(kind, oldObj) {
     const field = f => row.querySelector(`[data-field="${f}"]`);
     const name = (field('name').value || '').trim();
     if (!name) return;
-    const old = (oldObj && oldObj[name]) || {};
+    // 用原始名称找回旧条目：改名时不会丢掉表单里没有的品质/费用/标签等字段。
+    const origName = row.dataset.origName || name;
+    const old = (oldObj && (oldObj[origName] || oldObj[name])) || {};
     const item = Object.assign({ 品质: '普通' }, old, {
       类型: (field('type').value || '').trim() || old.类型 || '杂项',
       效果: parseEffectsText(field('effect').value),
       描述: (field('desc').value || '').trim(),
     });
     if (kind === 'backpack') item.数量 = Math.max(1, Number(field('qty') && field('qty').value) || 1);
-    out[name] = item;
+    if ((kind === 'equipment' || kind === 'skills' || kind === 'backpack')
+      && item.cost == null && typeof getLowestRarityCost === 'function') {
+      const mapKind = kind === 'skills' ? 'skill' : (kind === 'backpack' ? 'item' : 'equipment');
+      item.cost = getLowestRarityCost(mapKind, item);
+    }
+    // 同名条目不能互相覆盖：第二个起自动加「 · 2」「 · 3」后缀。
+    let key = name;
+    let n = 2;
+    while (Object.prototype.hasOwnProperty.call(out, key)) {
+      key = `${name} · ${n}`;
+      n++;
+    }
+    out[key] = item;
   });
   return out;
 }
@@ -12885,34 +13400,8 @@ function syncEditFieldsToBundle(b) {
     if (!s.类型) s.类型 = '被动';
   });
 
-  const ascCard = UI.root.querySelector('[data-asc-card]');
-  if (ascCard && typeof normalizeAscension === 'function') {
-    const readSlot = slot => {
-      const out = {};
-      ascCard.querySelectorAll(`.do-asc-row[data-asc-slot="${slot}"]`).forEach(row => {
-        const nm = (row.querySelector('[data-asc-name]')?.value || '').trim();
-        if (!nm) return;
-        const effText = row.querySelector('[data-asc-effects]')?.value || '';
-        out[nm] = parseAscensionEffectsText(effText);
-      });
-      return out;
-    };
-    const isOpenEl = ascCard.querySelector('[data-asc="是否开启"]');
-    const godHeadEl = ascCard.querySelector('[data-asc="神位"]');
-    const kgNameEl = ascCard.querySelector('[data-asc="神国.名称"]');
-    const kgDescEl = ascCard.querySelector('[data-asc="神国.描述"]');
-    b.hero.登神长阶 = normalizeAscension({
-      是否开启: isOpenEl ? !!isOpenEl.checked : false,
-      要素: readSlot('要素'),
-      权能: readSlot('权能'),
-      法则: readSlot('法则'),
-      神位: godHeadEl ? godHeadEl.value : '',
-      神国: {
-        名称: kgNameEl ? kgNameEl.value : '',
-        描述: kgDescEl ? kgDescEl.value : '',
-      },
-    }, b.hero.level);
-  }
+  const asc = readAscensionFromDom(b.hero.level);
+  if (asc) b.hero.登神长阶 = asc;
 }
 
 function applyEdit() {
@@ -13368,7 +13857,8 @@ function renderArchiveTab() {
 /* ---------- 造物库（命定造物 0.2.1 + 手机卡片排版 + 内联编辑 + MVU 收藏） ---------- */
 function zaowuCounts(t) {
   const short = { equipment: '装', item: '道', asset: '资', skill: '技', partner: '伴', background: '剧' };
-  return ZAOWU_LISTS.map(k => short[k] + ((t.library && t.library[k]) || []).length).join(' ');
+  return ZAOWU_LISTS.map(k => short[k] + ((t.library && t.library[k]) || []).length).join(' ')
+    + ' 阶' + (((t.library && t.library.ascension) || []).length);
 }
 
 function zaowuCardHtml(kind, entry) {
@@ -13417,7 +13907,7 @@ function zaowuCardHtml(kind, entry) {
       </div>
     </div>` : '';
 
-  const inOpening = typeof isZaowuInBundle === 'function' ? isZaowuInBundle(UI.state.bundle, kind, p) : false;
+  const inOpening = typeof isZaowuInBundle === 'function' ? isZaowuInBundle(UI.state.bundle, kind, p, entry.id) : false;
 
   return `
     <div class="do-zw-card" data-zw-entry="${esc(entry.id)}">
@@ -13692,8 +14182,30 @@ async function onAction(act, el) {
       const id = el && el.dataset.id;
       const name = el && el.dataset.name;
       syncEditFieldsToBundle(UI.state.bundle);
+      if (kind === 'ascension') {
+        if (act === 'assemble-remove') {
+          const res = removeAscensionFromBundle(UI.state.bundle, id);
+          if (res.ok) {
+            renderAll(res.bundle);
+            toast(`已从开局移出登神长阶：${name || ''}`, 2400);
+          } else {
+            toast(res.reason, 3000);
+          }
+          break;
+        }
+        const hit = await findAscensionEntry(id);
+        if (!hit) { toast('登神长阶收藏库中找不到该条目'); break; }
+        const res = spliceAscensionIntoBundle(UI.state.bundle, hit.payload, { id });
+        if (res.ok) {
+          renderAll(res.bundle);
+          toast(`已拼入登神长阶：${hit.payload.name || ''}`, 2600);
+        } else {
+          toast(res.reason, 3200);
+        }
+        break;
+      }
       if (act === 'assemble-remove') {
-        const res = removeZaowuFromBundle(UI.state.bundle, kind, name);
+        const res = removeZaowuFromBundle(UI.state.bundle, kind, name, id);
         if (res.ok) {
           renderAll(res.bundle);
           toast(`已从开局移出：${name}`, 2200);
@@ -13705,7 +14217,7 @@ async function onAction(act, el) {
       const libRes = await zaowuListLibrary();
       const hit = ((libRes.library && libRes.library[kind]) || []).find(x => x.id === id);
       if (!hit) { toast('造物库中找不到该条目'); break; }
-      const res = spliceZaowuIntoBundle(UI.state.bundle, kind, hit.payload);
+      const res = spliceZaowuIntoBundle(UI.state.bundle, kind, hit.payload, { id });
       if (res.ok) {
         renderAll(res.bundle);
         toast(`已拼入开局：${res.name}`, 2400);
@@ -13721,10 +14233,10 @@ async function onAction(act, el) {
       const libRes = await zaowuListLibrary();
       const hit = ((libRes.library && libRes.library[kind]) || []).find(x => x.id === id);
       if (!hit) { toast('造物库中找不到该条目'); break; }
-      const already = isZaowuInBundle(UI.state.bundle, kind, hit.payload);
+      const already = isZaowuInBundle(UI.state.bundle, kind, hit.payload, id);
       const res = already
-        ? removeZaowuFromBundle(UI.state.bundle, kind, hit.payload.name)
-        : spliceZaowuIntoBundle(UI.state.bundle, kind, hit.payload);
+        ? removeZaowuFromBundle(UI.state.bundle, kind, hit.payload.name, id)
+        : spliceZaowuIntoBundle(UI.state.bundle, kind, hit.payload, { id });
       if (res.ok) {
         renderAll(res.bundle);
         renderZaowuSubTab();
@@ -13760,10 +14272,13 @@ async function onAction(act, el) {
       const constraints = (UI.root.querySelector('[data-ai-constraints]') && UI.root.querySelector('[data-ai-constraints]').value) || '';
       const learnNativeEl = UI.root.querySelector('[data-ai-learn-native]');
       const learnNativePresets = learnNativeEl ? !!learnNativeEl.checked : true;
-      toast('AI 正在生成完整开局（按自动挑选的世界书规则）…', 8000);
+      const generate = {};
+      UI.root.querySelectorAll('[data-ai-gen]').forEach(el => { generate[el.dataset.aiGen] = !!el.checked; });
+      toast('AI 正在生成完整开局（按勾选类别与自动挑选的世界书规则）…', 8000);
       const r = await generateFullOpeningWithAI(idea, {
         constraints,
         learnNativePresets,
+        generate,
         saveToLibrary: true,
         useLowestCost: true,
         bundle: UI.state.bundle || null,
@@ -14303,6 +14818,58 @@ async function onAction(act, el) {
       if (row) row.remove();
       break;
     }
+    case 'asc-lib-save': {
+      if (!UI.state.bundle) { toast('先初始化开局'); break; }
+      const payload = ascensionLibraryPayloadFromBundle(UI.state.bundle);
+      const r = typeof zaowuAddAscensionEntry === 'function'
+        ? await zaowuAddAscensionEntry(payload)
+        : { ok: false, reason: '收藏库未就绪' };
+      toast(r.ok
+        ? (r.added ? `已收藏登神长阶「${payload.name}」` : (r.reason || '收藏库已有相同的登神长阶'))
+        : ('收藏失败：' + r.reason), 3800);
+      if (r.ok) await renderAscensionLibrary();
+      break;
+    }
+    case 'asc-lib-new': {
+      if (!UI.state.bundle) break;
+      syncEditFieldsToBundle(UI.state.bundle);
+      UI.state.bundle.hero.登神长阶 = {
+        是否开启: false, 要素: {}, 权能: {}, 法则: {}, 神位: '',
+        神国: { 名称: '', 描述: '' },
+      };
+      renderAll(UI.state.bundle);
+      toast('已新建空白登神长阶，可直接填写要素/权能/法则/神国/神位', 3200);
+      break;
+    }
+    case 'asc-lib-refresh': {
+      await renderAscensionLibrary();
+      toast('登神长阶收藏库已刷新', 2200);
+      break;
+    }
+    case 'asc-lib-load':
+    case 'asc-lib-splice': {
+      const hit = await findAscensionEntry(el && el.dataset.id);
+      if (!hit) { toast('收藏库中找不到该登神长阶'); break; }
+      syncEditFieldsToBundle(UI.state.bundle);
+      applyAscensionToBundle(UI.state.bundle, hit.payload);
+      renderAll(UI.state.bundle);
+      toast(act === 'asc-lib-load'
+        ? `已载入「${hit.payload.name}」到编辑器`
+        : `已把「${hit.payload.name}」拼入当前开局`, 3000);
+      break;
+    }
+    case 'asc-lib-del': {
+      const r = typeof zaowuRemoveAscensionEntry === 'function'
+        ? await zaowuRemoveAscensionEntry(el && el.dataset.id)
+        : { ok: false, reason: '收藏库未就绪' };
+      if (r.ok) {
+        await renderAscensionLibrary();
+        toast('已从登神长阶收藏库删除', 2200);
+      } else {
+        toast(r.reason || '删除失败', 3000);
+      }
+      break;
+    }
     case 'repair-mvu-asc': {
       if (typeof repairCurrentChatAscension !== 'function') { toast('当前版本不支持自动修复'); break; }
       const r = await repairCurrentChatAscension();
@@ -14709,6 +15276,10 @@ function mountUI() {
   holder.addEventListener('change', async ev => {
     if (ev.target.matches('[data-path="hero.talent"], [data-path="hero.level"]')) {
       updateEditStats();
+      return;
+    }
+    if (ev.target.matches('[data-forge-kind]')) {
+      syncForgeRarityOptions();
       return;
     }
     if (ev.target.matches('[data-region-quick]')) {
@@ -15173,6 +15744,17 @@ const DestinyOpening = {
       remove: removeZaowuFromBundle,
       has: isZaowuInBundle,
       calcCost: calcBundleTotalCost,
+    },
+    ascension: {
+      list: zaowuListAscensionLibrary,
+      add: zaowuAddAscensionEntry,
+      update: zaowuUpdateAscensionEntry,
+      remove: zaowuRemoveAscensionEntry,
+      splice: spliceAscensionIntoBundle,
+      removeFromBundle: removeAscensionFromBundle,
+      has: isAscensionInBundle,
+      normalize: normalizeAscensionLibraryPayload,
+      validate: checkAscensionLibraryPayload,
     },
     runtime: {
       start: startZaowuRuntime,

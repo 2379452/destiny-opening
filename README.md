@@ -5,6 +5,10 @@
 - **世界书预算调高（v2.6.0）**：默认字数预算 `24000 → 60000`，可在世界书页自行调整（0 = 不截断）；自动挑选按预算从上往下装，溢出会明确提示截断条数。
 - **五维原版加点（v2.6.0）**：造物页五维改为原版自定义开局的「基础点 + 升级点」方式——基础点总和 = 天赋点数（每项 0-6）、升级点总和 = 等级 - 1，实时显示剩余点数、层级加成与最终值，并同步重算 HP / MP / SP；支持「剩余点自动分配」。
 - **已选造物折叠（v2.6.0）**：已选装备 / 技能 / 道具改为可折叠条目：点名称展开对应内容，效果按条数逐行显示与编辑（每行「效果名: 说明」），不再挤在一行里。
+- **登神长阶独立收藏栏（v2.6.0）**：造物界面的登神长阶栏常驻展开，内置「登神长阶收藏库」，可整套收藏 / 载入 / 拼入要素、权能、法则、神国、神位。
+- **一键生成范围（v2.6.0）**：AI 一键开局可逐项勾选装备 / 技能 / 道具 / 资产 / 伙伴 / 剧情 / 登神长阶；未勾选的类别不生成、不入库，`background` 输出 `null`，`character` 不输出登神长阶。
+- **同名与手动编辑安全（v2.6.0）**：同名造物自动生成「· 2」「· 3」唯一键，不再互相覆盖；手动改名 / 改效果会保留品质、费用、标签等原字段，效果按行解析为对象。
+- **费用表（v2.6.0）**：装备 / 道具 / 技能按品质最低档计费：普通 5、优良 20、稀有 35、史诗 80、传说 150、神话 300、唯一 666；资产与伙伴沿用原版单独档位。
 - **新增 ⚙ 设置（v2.5.0）**：顶部设置图标集中管理「模型接口 / 内置提示词 / 数据出口 / 界面配色」；原「接口」页只保留世界书勾选，并正式更名为「**世界书**」页。
 - **界面配色可调（v2.5.0）**：设置里可切换「跟随酒馆 / 深色 / 浅色」、自选强调色（附 6 套预设色）、自定义面板底色与文字色；只作用于本扩展面板、实时预览、存本机，不影响酒馆整体主题。
 - **一键合规第七层级（v2.5.0）**：在「开局拼接」点 **✦ 一键第七层级**，自动把等级设为 Lv.25、五维按世界书硬顶 **20** 收口（天赋点守恒 + 24 点升级点均摊），补足转生点预算，并按「新晋神明 / 巩固神格 / 开辟神国」三阶段填好严格 MVU Zod 的 `登神长阶`（神位 / 法则 / 神国）。
@@ -16,7 +20,7 @@
 - **酒馆连接预设直连**：支持直接调用酒馆（SillyTavern / TauriTavern）已保存的连接预设（`ConnectionManagerRequestService`），无需重复填写 API Key / URL，同时保留酒馆主 API（`generateRaw`）与独立 OpenAI 兼容接口。
 - **Lv.25 / 第七层级「登神长阶」严格 MVU Zod 规范与修复**：在「造物」内置 `登神长阶`（开启/神位/神国/要素/权能/法则）可视化编辑与 `start_presets` 无损透传，注入时自动将中英文混杂或嵌套字段规整为严格格式，并提供「🛠 修复当前聊天登神长阶」一键修复功能。
 - **MVU 状态栏收藏按钮主题自适应**：状态栏浮窗按钮及收藏弹窗实时跟随当前状态栏主题配色设置（支持明暗模式与自定义强调色）。
-- **接入命定「自定义开局 1.2.5」 & 分世界书前缀勾选**：直接读写角色卡 `start_presets`、6 类造物库实时挂载，并支持严格绑定角色卡的分世界书前缀分类勾选与方案快照。
+- **接入命定「自定义开局 1.2.5」 & 分世界书前缀勾选**：直接读写角色卡 `start_presets`、6 类造物库 + 登神长阶独立收藏实时挂载，并支持严格绑定角色卡的分世界书前缀分类勾选与方案快照。
 
 ---
 
@@ -44,7 +48,9 @@
    - 下区为浏览器本机档案（`localStorage`），跨角色卡可用，支持一键转存进 `start_presets`。
 3. **命定造物 0.2.1（「造物」页 → 命定造物库 / 自定义开局页面内）**：
    - 在自定义开局界面内可直接使用「自定义装备/道具/资产/技能/伙伴/开局剧情」、卡片「+ 修改」、表单「添加到自定义类」以及「开局模板插件」；
-   - 在扩展面板「造物」页可直接按 6 类管理条目、调用 AI 单件造物，或重新加载/导出/解除开局模板。
+   - 在扩展面板「造物」页可直接按 6 类管理条目、调用 AI 单件造物，或重新加载/导出/解除开局模板；
+   - 开局拼接页的「已选」区按上方的分类按钮过滤：点装备只显示已选装备，点技能只显示已选技能，其余类别（含登神长阶）隐藏；
+   - 开局拼接页的「登神长阶」单独一栏：展开即可编辑要素 / 权能 / 法则 / 神国 / 神位，并在同一栏的收藏库中整套收藏、载入或拼入开局。
 4. **世界书自动挑选与手动补充（「世界书」页）**：
    - 默认开启 **🤖 自动挑选**：生成时按任务与当前掷骰/构想匹配条目；只读取绑定卡里**已启用**的条目，未启用条目在读库阶段即被排除；
    - 点 **🔍 预演本次挑选** 查看命中条目与理由（必备 / 主题 / 势力 / 种族 / DLC…），逐条「排除」即纠错，可随时恢复；
@@ -68,7 +74,7 @@
 - `DestinyOpening.presets`：`list / get / save / rename / duplicate / remove / fromBundle / toBundle / capture / applyToUI / exportJson / importJson`
 - `DestinyOpening.seventhTier`：`forge(bundle, opts) / buildAscension(stage, opts) / audit(bundle) / injectAscension(asc, opts) / createPreset(opts) / savePreset(opts)`；`stage` 取 `new / consolidated / kingdom`
 - `DestinyOpening.ascension.injectOnly(asc, opts)`：只写 `stat_data.主角.登神长阶`，不动世界 / 任务 / 新闻 / 关系
-- `DestinyOpening.zaowu`：在原有模板 API 基础上新增 `library.{list, add, remove, update, merge, match, pick}`、`mvu.{statData, list, collect, collectCategory, isCollected}` 与 `runtime.{start, stop, status, activeEnhancer}`
+- `DestinyOpening.zaowu`：在原有模板 API 基础上新增 `library.{list, add, remove, update, merge, match, pick}`、`ascension.{list, add, update, remove, splice, removeFromBundle, has, normalize, validate}`、`mvu.{statData, list, collect, collectCategory, isCollected}` 与 `runtime.{start, stop, status, activeEnhancer}`
 - `DestinyOpening.lore`：`list / info / text / selected / setSelection / toggleEntry / setGroupSelection / setManual / setBudget / setAuto / route / preview / effective / exclude / restore / clearExcluded / excluded / recommend / parsePrefix / binding.{get, bind, unbind, listChars} / profiles.{list, save, load, remove} / rounds.{list, record, load, remove, clear}`；`route({ task, idea, bundle, raceName, faction, level, dlc })` 只算不写入，`preview(task, opts)` 返回最终原文与摘要
 - `DestinyOpening.prompts`：`list / get / render / setOverride / reset`
 - `DestinyOpening.ai`：`generateFullOpening / forgeItem / generatePartner`
