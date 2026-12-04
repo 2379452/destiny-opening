@@ -1,6 +1,8 @@
-# 🜁 命定开局生成器 Destiny Opening Forge v2.5.0
+# 🜁 命定开局生成器 Destiny Opening Forge v2.6.0
 
 面向《命定之诗与黄昏之歌 v4.3》的**全能开局工作台（手机端优先设计 · 全面融合原版自定义开局界面）**：
+- **世界书自动挑选（v2.6.0）**：生成完整开局 / 主角设定 / 造物时，按任务与当前掷骰自动挑选绑定角色卡里**已启用**的世界书条目（本地规则匹配，**不额外调用模型**）；未启用条目直接排除。手动勾选只作为补充，自动命中可在「世界书」页逐条排除纠错。
+- **世界书预算调高（v2.6.0）**：默认字数预算 `24000 → 60000`，可在世界书页自行调整（0 = 不截断）；自动挑选按预算从上往下装，溢出会明确提示截断条数。
 - **新增 ⚙ 设置（v2.5.0）**：顶部设置图标集中管理「模型接口 / 内置提示词 / 数据出口 / 界面配色」；原「接口」页只保留世界书勾选，并正式更名为「**世界书**」页。
 - **界面配色可调（v2.5.0）**：设置里可切换「跟随酒馆 / 深色 / 浅色」、自选强调色（附 6 套预设色）、自定义面板底色与文字色；只作用于本扩展面板、实时预览、存本机，不影响酒馆整体主题。
 - **一键合规第七层级（v2.5.0）**：在「开局拼接」点 **✦ 一键第七层级**，自动把等级设为 Lv.25、五维按世界书硬顶 **20** 收口（天赋点守恒 + 24 点升级点均摊），补足转生点预算，并按「新晋神明 / 巩固神格 / 开辟神国」三阶段填好严格 MVU Zod 的 `登神长阶`（神位 / 法则 / 神国）。
@@ -41,10 +43,11 @@
 3. **命定造物 0.2.1（「造物」页 → 命定造物库 / 自定义开局页面内）**：
    - 在自定义开局界面内可直接使用「自定义装备/道具/资产/技能/伙伴/开局剧情」、卡片「+ 修改」、表单「添加到自定义类」以及「开局模板插件」；
    - 在扩展面板「造物」页可直接按 6 类管理条目、调用 AI 单件造物，或重新加载/导出/解除开局模板。
-4. **分世界书与每轮选择保存（「世界书」页）**：
-   - 按 **世界书（DLC 优先排序）→ 条目前缀 `[...]` 自动分组** 展示，支持单组全选/清空、跨书叠加勾选；
-   - 可点 **✨ 建角推荐(DLC优先)** 自动勾选核心建角条目并跳过局内无关规则；
-   - 每次勾选后可点 **💾 存为方案** 或 **📌 记录本轮**（AI 调用时也会自动记录当轮快照），随时从下拉框切回任意一轮的世界书选择。
+4. **世界书自动挑选与手动补充（「世界书」页）**：
+   - 默认开启 **🤖 自动挑选**：生成时按任务与当前掷骰/构想匹配条目；只读取绑定卡里**已启用**的条目，未启用条目在读库阶段即被排除；
+   - 点 **🔍 预演本次挑选** 查看命中条目与理由（必备 / 主题 / 势力 / 种族 / DLC…），逐条「排除」即纠错，可随时恢复；
+   - 手动勾选与 **✨ 建角推荐(DLC优先)** 作为补充叠加；每次生成会自动记录当轮快照（含自动命中），可 **💾 存为方案** 随时切回；
+   - 字数预算默认 **60000**（0 = 不截断），超出预算的命中条目会提示截断条数。
 5. **右上角 ⚙ 设置（接口 / 提示词 / 数据出口 / 界面配色）**：
    - **接口**：酒馆连接预设直连、酒馆主 API、或独立 OpenAI 兼容接口（Base URL / Key / Model / 温度 / tokens），支持保存与测试连接；
    - **提示词**：编辑 5 套内置场景提示词的 System / User 模板，可一键恢复默认；
@@ -64,7 +67,7 @@
 - `DestinyOpening.seventhTier`：`forge(bundle, opts) / buildAscension(stage, opts) / audit(bundle) / injectAscension(asc, opts) / createPreset(opts) / savePreset(opts)`；`stage` 取 `new / consolidated / kingdom`
 - `DestinyOpening.ascension.injectOnly(asc, opts)`：只写 `stat_data.主角.登神长阶`，不动世界 / 任务 / 新闻 / 关系
 - `DestinyOpening.zaowu`：在原有模板 API 基础上新增 `library.{list, add, remove, update, merge, match, pick}`、`mvu.{statData, list, collect, collectCategory, isCollected}` 与 `runtime.{start, stop, status, activeEnhancer}`
-- `DestinyOpening.lore`：`list / info / text / toggleEntry / setGroupSelection / recommend / parsePrefix / binding.{get, bind, unbind, listChars} / profiles.{list, save, load, remove} / rounds.{list, record, load, remove, clear}`
+- `DestinyOpening.lore`：`list / info / text / selected / setSelection / toggleEntry / setGroupSelection / setManual / setBudget / setAuto / route / preview / effective / exclude / restore / clearExcluded / excluded / recommend / parsePrefix / binding.{get, bind, unbind, listChars} / profiles.{list, save, load, remove} / rounds.{list, record, load, remove, clear}`；`route({ task, idea, bundle, raceName, faction, level, dlc })` 只算不写入，`preview(task, opts)` 返回最终原文与摘要
 - `DestinyOpening.prompts`：`list / get / render / setOverride / reset`
 - `DestinyOpening.ai`：`generateFullOpening / forgeItem / generatePartner`
 - `DestinyOpening.openSettings(sub)`：直接打开设置页（`api` / `prompts` / `export` / `appearance`）

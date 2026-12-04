@@ -1,5 +1,5 @@
 /* =============================================================
- * 命定开局生成器 / Destiny Opening Forge v2.5.0
+ * 命定开局生成器 / Destiny Opening Forge v2.6.0
  * 世界观：命定之诗与黄昏之歌 v4.3（复兴纪元 488 · 阿斯塔利亚）
  *
  * 扩展用法：整个文件夹放进
@@ -21,7 +21,7 @@
  * 《核心数值总表》《品质效果限定规则》《经济价格指南》
  * ============================================================= */
 
-const VERSION = '2.5.0';
+const VERSION = '2.6.0';
 
 /* 原生自定义开局 1.2.5 同品质最低档转生点消耗与默认资源基址 */
 const CUSTOM_START_DEFAULT_ASSET_BASE = 'https://cdn.poem-of-destiny.com/assets/1.2.5/frontend';
@@ -3037,6 +3037,8 @@ function getBoundCharWorldbooks(charKey) {
     charLoreArrays.forEach(arr => {
       arr.forEach(entry => {
         if (!entry) return;
+        // 角色卡上未启用的附加世界书直接跳过：自动挑选与手动勾选都不应看到它们。
+        if (entry.enabled === false || entry.disable === true) return;
         const ename = String(entry.name || '').trim();
         if (!candidates.has(ename)) return;
         if (Array.isArray(entry.extraBooks)) entry.extraBooks.forEach(pushAdditional);
@@ -3132,7 +3134,9 @@ const LORE_STORE_KEY = 'destiny-opening:lore';
 const LORE_PROFILES_KEY = 'destiny-opening:lore-profiles';
 const LORE_HISTORY_KEY = 'destiny-opening:lore-history';
 const LORE_HISTORY_MAX = 20;
-const LORE_CHAR_BUDGET = 24000;
+const LORE_CHAR_BUDGET = 60000;
+const LORE_CHAR_BUDGET_LEGACY = 24000;
+const LORE_BUDGET_REV = 2;
 
 const DEFAULT_LLM = {
   mode: 'openai', // 'profile' | 'tavern' | 'openai'
@@ -3156,8 +3160,11 @@ let loreState = {
   book: '__all__',
   prefix: '__all__',
   selected: [],
+  excluded: [],
+  auto: true,
   manual: '',
   budget: LORE_CHAR_BUDGET,
+  budgetRev: LORE_BUDGET_REV,
   stripWorkshopMeta: true,
 };
 
@@ -3448,8 +3455,15 @@ function stripFence(text) {
 
 async function polishOpening(bundle, opts) {
   opts = opts || {};
-  const loreText = opts.loreText != null ? opts.loreText : await getLoreText();
-  if (!opts.skipRecord) recordLoreRound('润色开场白 · ' + ((bundle && bundle.world && bundle.world.city) || '开局'));
+  const lore = opts.loreText != null
+    ? { text: String(opts.loreText || ''), route: null }
+    : await resolveLoreForTask('polish', {
+      bundle,
+      maxChars: opts.loreMaxChars,
+      loreContext: opts.loreContext,
+    });
+  const loreText = lore.text;
+  if (!opts.skipRecord) recordLoreRound('润色开场白 · ' + ((bundle && bundle.world && bundle.world.city) || '开局'), { route: lore.route, ctx: lore.ctx });
   const prompt = buildPrompt(bundle, { loreText });
   lastLlmError = '';
   try {
@@ -3463,12 +3477,12 @@ async function polishOpening(bundle, opts) {
     const issues = checkOpeningText(text);
     if (issues.length) {
       lastLlmError = '模型输出未通过守卫：' + issues.join('、');
-      return { ok: false, reason: lastLlmError, text, raw: out, issues };
+      return { ok: false, reason: lastLlmError, text, raw: out, issues, loreRoute: summarizeLoreRoute(lore) };
     }
-    return { ok: true, text, raw: out, issues: [] };
+    return { ok: true, text, raw: out, issues: [], loreRoute: summarizeLoreRoute(lore) };
   } catch (e) {
     lastLlmError = e && e.message ? e.message : String(e);
-    return { ok: false, reason: lastLlmError, text: '', issues: [] };
+    return { ok: false, reason: lastLlmError, text: '', issues: [], loreRoute: summarizeLoreRoute(lore) };
   }
 }
 
@@ -3565,15 +3579,21 @@ function loadLoreState() {
     try {
       const parsed = JSON.parse(raw);
       const bgt = Number(parsed.budget);
+      // 旧版默认 24000 视为“沿用旧默认”，升级时抬到新默认；手动改过其它值则保持原样。
+      const legacyBudget = parsed.budgetRev !== LORE_BUDGET_REV && bgt === LORE_CHAR_BUDGET_LEGACY;
+      const cleanSel = list => (Array.isArray(list) ? list.filter(x => x && x.book && Number.isFinite(Number(x.uid))) : []);
       loreState = {
         boundCharKey: typeof parsed.boundCharKey === 'string' ? parsed.boundCharKey : '',
         boundCharName: typeof parsed.boundCharName === 'string' ? parsed.boundCharName : '',
         restrictToBoundCard: parsed.restrictToBoundCard !== false,
         book: typeof parsed.book === 'string' && parsed.book ? parsed.book : '__all__',
         prefix: typeof parsed.prefix === 'string' && parsed.prefix ? parsed.prefix : '__all__',
-        selected: Array.isArray(parsed.selected) ? parsed.selected.filter(x => x && x.book && Number.isFinite(Number(x.uid))) : [],
+        selected: cleanSel(parsed.selected),
+        excluded: cleanSel(parsed.excluded),
+        auto: parsed.auto !== false,
         manual: typeof parsed.manual === 'string' ? parsed.manual : '',
-        budget: Number.isFinite(bgt) && bgt >= 0 ? bgt : LORE_CHAR_BUDGET,
+        budget: legacyBudget ? LORE_CHAR_BUDGET : (Number.isFinite(bgt) && bgt >= 0 ? bgt : LORE_CHAR_BUDGET),
+        budgetRev: LORE_BUDGET_REV,
         stripWorkshopMeta: parsed.stripWorkshopMeta !== false,
       };
     } catch (e) { /* 忽略坏数据 */ }
@@ -3602,8 +3622,9 @@ function pruneSelectionToAllowed(allowedList) {
   const allowed = new Set(allowedList || []);
   const cur = Array.isArray(loreState.selected) ? loreState.selected : [];
   const filtered = cur.filter(x => allowed.has(x.book));
+  const nextExcluded = (Array.isArray(loreState.excluded) ? loreState.excluded : []).filter(x => allowed.has(x.book));
   const nextBook = loreState.book !== '__all__' && !allowed.has(loreState.book) ? '__all__' : loreState.book;
-  saveLoreState({ selected: filtered, book: nextBook });
+  saveLoreState({ selected: filtered, excluded: nextExcluded, book: nextBook });
   return filtered;
 }
 
@@ -3680,12 +3701,14 @@ async function listLorebooks(opts) {
     for (const name of names) {
       let entries = [];
       try { entries = await TH.getLorebookEntries(name) || []; } catch (e) { entries = []; }
+      const usable = entries
+        .map(e => normalizeStLoreEntry(e.uid, e, name))
+        .filter(e => e.content && !e.isDivider);
       out.push({
         name,
         isDlc: isDlcBookName(name),
-        entries: entries
-          .map(e => normalizeStLoreEntry(e.uid, e, name))
-          .filter(e => e.content && (includeDisabled || e.enabled) && !e.isDivider),
+        disabledCount: usable.filter(e => !e.enabled).length,
+        entries: usable.filter(e => includeDisabled || e.enabled),
       });
     }
     return sortLorebooks(out);
@@ -3698,12 +3721,14 @@ async function listLorebooks(opts) {
     if (allowedSet) names = names.filter(n => allowedSet.has(n));
     const out = names.map(name => {
       const raw = (wi[name] && wi[name].entries) || {};
+      const usable = Object.keys(raw)
+        .map(uid => normalizeStLoreEntry(uid, raw[uid], name))
+        .filter(e => e.content && !e.isDivider);
       return {
         name,
         isDlc: isDlcBookName(name),
-        entries: Object.keys(raw)
-          .map(uid => normalizeStLoreEntry(uid, raw[uid], name))
-          .filter(e => e.content && (includeDisabled || e.enabled) && !e.isDivider),
+        disabledCount: usable.filter(e => !e.enabled).length,
+        entries: usable.filter(e => includeDisabled || e.enabled),
       };
     });
     return sortLorebooks(out);
@@ -3768,6 +3793,9 @@ async function autoSelectRecommendedLore(booksInput) {
 
   const clean = picked.map(x => ({ book: x.book, uid: x.uid }));
   setLoreSelection(clean);
+  // 推荐视为明确的手动补充，顺带恢复这些条目的排除状态
+  const keySet = new Set(clean.map(x => x.book + '#' + Number(x.uid)));
+  saveLoreState({ excluded: (loreState.excluded || []).filter(x => !keySet.has(x.book + '#' + Number(x.uid))) });
   return { selected: picked, count: picked.length };
 }
 
@@ -3776,7 +3804,11 @@ function toggleLoreEntry(book, uid, checked) {
   const key = book + '#' + numUid;
   const cur = (loreState.selected || []).filter(x => (x.book + '#' + Number(x.uid)) !== key);
   if (checked) cur.push({ book, uid: numUid });
-  saveLoreState({ selected: cur });
+  // 只有“勾上”才表示解除排除；取消勾选不应把自动挑中的条目悄悄放回来。
+  const excluded = checked
+    ? (loreState.excluded || []).filter(x => (x.book + '#' + Number(x.uid)) !== key)
+    : (loreState.excluded || []);
+  saveLoreState({ selected: cur, excluded });
   return cur;
 }
 
@@ -3788,12 +3820,45 @@ function setLoreGroupSelection(entries, checked) {
       cur.push({ book: e.book, uid: Number(e.uid) });
     });
   }
-  saveLoreState({ selected: cur });
+  const excluded = checked
+    ? (loreState.excluded || []).filter(x => !keys.has(x.book + '#' + Number(x.uid)))
+    : (loreState.excluded || []);
+  saveLoreState({ selected: cur, excluded });
   return cur;
 }
 
-async function getSelectedLoreEntries() {
-  const books = await listLorebooks({ includeDisabled: false });
+function setLoreAuto(on) {
+  saveLoreState({ auto: !!on });
+  return loreState.auto;
+}
+
+function getLoreExcluded() {
+  return (loreState.excluded || []).map(x => ({ book: x.book, uid: Number(x.uid) }));
+}
+
+function excludeLoreEntry(book, uid) {
+  const numUid = Number(uid);
+  const key = String(book) + '#' + numUid;
+  const cur = (loreState.excluded || []).filter(x => (x.book + '#' + Number(x.uid)) !== key);
+  cur.push({ book: String(book), uid: numUid });
+  saveLoreState({ excluded: cur });
+  return cur;
+}
+
+function restoreLoreEntry(book, uid) {
+  const key = String(book) + '#' + Number(uid);
+  const cur = (loreState.excluded || []).filter(x => (x.book + '#' + Number(x.uid)) !== key);
+  saveLoreState({ excluded: cur });
+  return cur;
+}
+
+function clearLoreExcluded() {
+  saveLoreState({ excluded: [] });
+  return [];
+}
+
+async function getSelectedLoreEntries(booksInput) {
+  const books = Array.isArray(booksInput) ? booksInput : await listLorebooks({ includeDisabled: false });
   const byBook = {};
   (loreState.selected || []).forEach(x => {
     (byBook[x.book] = byBook[x.book] || new Set()).add(Number(x.uid));
@@ -3816,65 +3881,68 @@ function stripWorkshopMetaComments(text) {
 }
 
 /** 拼成提示词里的世界书原文段落；禁止自整理，100% 保留原文内容 */
-async function getLoreText(maxChars) {
+async function getLoreText(maxChars, opts) {
+  opts = opts || {};
   const budget = maxChars != null ? Number(maxChars) : Number(loreState.budget);
-  const unlimited = !Number.isFinite(budget) || budget <= 0;
-  const entries = await getSelectedLoreEntries();
-  const blocks = [];
-  let used = 0;
-  for (const e of entries) {
-    const head = `【${e.book} · ${e.comment}】`;
-    const rawBody = loreState.stripWorkshopMeta ? stripWorkshopMetaComments(e.content) : String(e.content);
-    const block = head + '\n' + rawBody;
-    if (!unlimited && used + block.length > budget) {
-      const room = budget - used - head.length - 4;
-      if (room > 120) {
-        blocks.push(head + '\n' + rawBody.slice(0, room));
-        used = budget;
-      }
-      break;
-    }
-    used += block.length + 2;
-    blocks.push(block);
-  }
-  const manual = (loreState.manual || '').trim();
-  if (manual) {
-    if (unlimited) {
-      blocks.push('【手动补充】\n' + manual);
-    } else {
-      const room = budget - used;
-      if (room > 80) blocks.push('【手动补充】\n' + manual.slice(0, room));
-    }
-  }
-  return blocks.join('\n\n');
+  const ctx = opts.context || buildLoreRouteContext({});
+  const effective = opts.entries
+    ? { entries: opts.entries }
+    : await getEffectiveLoreEntries({ context: ctx, books: opts.books, budget });
+  return assembleLoreText(effective.entries, budget, {
+    stripWorkshopMeta: loreState.stripWorkshopMeta,
+    manual: loreState.manual,
+  }).text;
 }
 
-async function getLoreInfo() {
+async function getLoreInfo(opts) {
+  opts = opts || {};
   const binding = getCardBinding();
   const books = await listLorebooks({ includeDisabled: false });
+  const ctx = opts.context || buildLoreRouteContext({});
+  const effective = await getEffectiveLoreEntries({ context: ctx, books });
+  const assembly = assembleLoreText(effective.entries, Number(loreState.budget), {
+    stripWorkshopMeta: loreState.stripWorkshopMeta,
+    manual: loreState.manual,
+  });
+
   const visibleBookNames = new Set(books.map(b => b.name));
   const curSel = loreState.selected || [];
   const validSel = binding.inHost ? curSel.filter(x => visibleBookNames.has(x.book)) : curSel;
   const selectedSet = new Set(validSel.map(x => x.book + '#' + Number(x.uid)));
-  const selectedCount = selectedSet.size;
-  const text = await getLoreText();
+  const autoSet = new Set((effective.route ? effective.route.picked : []).map(loreEntryKey));
+  const effectiveSet = new Set(effective.entries.map(loreEntryKey));
+
   const categories = {};
   books.forEach(b => {
     let bookSel = 0;
+    let bookAuto = 0;
+    let bookEffective = 0;
     b.entries.forEach(e => {
+      const key = b.name + '#' + Number(e.uid);
       categories[e.category] = (categories[e.category] || 0) + 1;
-      if (selectedSet.has(b.name + '#' + Number(e.uid))) bookSel++;
+      if (selectedSet.has(key)) bookSel++;
+      if (autoSet.has(key)) bookAuto++;
+      if (effectiveSet.has(key)) bookEffective++;
     });
     b.selectedCount = bookSel;
+    b.autoCount = bookAuto;
+    b.effectiveCount = bookEffective;
   });
+
+  const disabledCount = books.reduce((sum, b) => sum + (Number(b.disabledCount) || 0), 0);
   return {
     binding,
     books,
     bookCount: books.length,
-    selectedCount,
+    selectedCount: selectedSet.size,
+    autoCount: effective.autoCount,
+    effectiveCount: effective.entries.length,
+    excludedCount: effective.excludedCount,
+    disabledCount,
+    auto: loreState.auto !== false,
     categories,
     manualLength: (loreState.manual || '').length,
-    textLength: text.length,
+    textLength: assembly.text.length,
     budget: loreState.budget,
     stripWorkshopMeta: loreState.stripWorkshopMeta,
   };
@@ -3924,27 +3992,64 @@ function writeLoreJsonList(key, list) {
   return list;
 }
 
-function makeLoreSnapshot(label) {
+function makeLoreSnapshot(label, extra) {
+  const routeInfo = extra && extra.route
+    ? {
+      picked: (extra.route.picked || []).map(entry => ({
+        book: entry.book,
+        uid: Number(entry.uid),
+        comment: entry.comment,
+        reason: entry.reason || '',
+        fixed: !!entry.fixed,
+      })),
+      fixedCount: Number(extra.route.fixedCount) || 0,
+      dynamicCount: Number(extra.route.dynamicCount) || 0,
+      chars: Number(extra.route.chars) || 0,
+      budget: Number(extra.route.budget) || 0,
+      truncatedCount: (extra.route.truncated || []).length,
+      ctx: extra.ctx ? {
+        task: extra.ctx.task,
+        raceName: extra.ctx.raceName,
+        faction: extra.ctx.faction,
+        level: extra.ctx.level,
+        dlc: !!extra.ctx.dlc,
+      } : null,
+    }
+    : null;
   return {
     id: 'lp-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e4).toString(36),
     name: String(label || '').trim() || ('方案 · ' + new Date().toLocaleTimeString('zh-CN', { hour12: false })),
     updatedAt: new Date().toISOString(),
     selected: JSON.parse(JSON.stringify(loreState.selected || [])),
+    excluded: JSON.parse(JSON.stringify(loreState.excluded || [])),
+    auto: loreState.auto !== false,
     manual: String(loreState.manual || ''),
     budget: Number(loreState.budget) >= 0 ? Number(loreState.budget) : LORE_CHAR_BUDGET,
     stripWorkshopMeta: loreState.stripWorkshopMeta !== false,
+    route: routeInfo,
   };
 }
 
 function loreSnapshotSignature(snap) {
   const keys = (snap.selected || []).map(x => x.book + '#' + Number(x.uid)).sort();
-  return JSON.stringify({ k: keys, m: String(snap.manual || '').trim() });
+  const excluded = (snap.excluded || []).map(x => x.book + '#' + Number(x.uid)).sort();
+  const routeKeys = (snap.route && snap.route.picked ? snap.route.picked : [])
+    .map(x => x.book + '#' + Number(x.uid)).sort();
+  return JSON.stringify({
+    k: keys,
+    e: excluded,
+    a: routeKeys,
+    auto: snap.auto !== false,
+    m: String(snap.manual || '').trim(),
+  });
 }
 
 function applyLoreSnapshot(snap) {
   if (!snap) return null;
   saveLoreState({
     selected: Array.isArray(snap.selected) ? snap.selected.filter(x => x && x.book && Number.isFinite(Number(x.uid))).map(x => ({ book: x.book, uid: Number(x.uid) })) : [],
+    excluded: Array.isArray(snap.excluded) ? snap.excluded.filter(x => x && x.book && Number.isFinite(Number(x.uid))).map(x => ({ book: x.book, uid: Number(x.uid) })) : [],
+    auto: snap.auto !== false,
     manual: typeof snap.manual === 'string' ? snap.manual : '',
     budget: Number.isFinite(Number(snap.budget)) && Number(snap.budget) >= 0 ? Number(snap.budget) : loreState.budget,
     stripWorkshopMeta: snap.stripWorkshopMeta !== undefined ? !!snap.stripWorkshopMeta : loreState.stripWorkshopMeta,
@@ -3956,10 +4061,10 @@ function listLoreProfiles() {
   return readLoreJsonList(LORE_PROFILES_KEY);
 }
 
-function saveLoreProfile(name) {
+function saveLoreProfile(name, extra) {
   const list = listLoreProfiles();
   const title = String(name || '').trim() || (`自定义选择 ${list.length + 1}`);
-  const snap = makeLoreSnapshot(title);
+  const snap = makeLoreSnapshot(title, extra);
   const existing = list.find(x => x.name === title);
   let next;
   if (existing) {
@@ -3989,14 +4094,18 @@ function listLoreRounds() {
   return readLoreJsonList(LORE_HISTORY_KEY);
 }
 
-function recordLoreRound(label) {
-  const hasAny = (loreState.selected && loreState.selected.length > 0) || (loreState.manual && loreState.manual.trim().length > 0);
+function recordLoreRound(label, extra) {
+  const route = extra && extra.route;
+  const hasAny = (loreState.selected && loreState.selected.length > 0)
+    || (loreState.manual && loreState.manual.trim().length > 0)
+    || (route && route.picked && route.picked.length > 0);
   if (!hasAny) return null;
   const list = listLoreRounds();
-  const snap = makeLoreSnapshot(label || ('第 ' + (list.length + 1) + ' 轮'));
+  const snap = makeLoreSnapshot(label || ('第 ' + (list.length + 1) + ' 轮'), extra);
   const sig = loreSnapshotSignature(snap);
   if (list[0] && loreSnapshotSignature(list[0]) === sig) {
     list[0].updatedAt = snap.updatedAt;
+    list[0].route = snap.route;
     if (label) list[0].name = snap.name;
     writeLoreJsonList(LORE_HISTORY_KEY, list);
     return list[0];
@@ -4210,8 +4319,16 @@ function normalizeCharacterProfileFromAI(rawInput, opts) {
 
 async function generateFullOpeningWithAI(idea, opts) {
   opts = opts || {};
-  const loreText = opts.loreText != null ? opts.loreText : await getLoreText();
-  if (!opts.skipRecord) recordLoreRound('AI 开局 · ' + String(idea || '新开局').slice(0, 14));
+  const lore = opts.loreText != null
+    ? { text: String(opts.loreText || ''), route: null }
+    : await resolveLoreForTask('opening', {
+      idea,
+      bundle: opts.bundle,
+      maxChars: opts.loreMaxChars,
+      loreContext: opts.loreContext,
+    });
+  const loreText = lore.text;
+  if (!opts.skipRecord) recordLoreRound('AI 开局 · ' + String(idea || '新开局').slice(0, 14), { route: lore.route, ctx: lore.ctx });
   const loreBlock = loreText ? '\n【指定世界书条目（必须遵守）】\n' + loreText + '\n' : '';
   const constraints = opts.constraints || '按当前勾选的世界书规则生成合理且完整的新开局预设。';
 
@@ -4299,6 +4416,7 @@ async function generateFullOpeningWithAI(idea, opts) {
       bundle: finalBundle,
       librarySave,
       learnedSummary: (refInfo && refInfo.labels) || [],
+      loreRoute: summarizeLoreRoute(lore),
       raw: out,
     };
   } catch (e) {
@@ -4310,8 +4428,16 @@ async function generateFullOpeningWithAI(idea, opts) {
 async function forgeZaowuItemWithAI(kind, idea, opts) {
   opts = opts || {};
   if (!ZAOWU_LISTS.includes(kind)) return { ok: false, reason: '未知造物类别：' + kind };
-  const loreText = opts.loreText != null ? opts.loreText : await getLoreText();
-  if (!opts.skipRecord) recordLoreRound('AI 造物 · ' + kind);
+  const lore = opts.loreText != null
+    ? { text: String(opts.loreText || ''), route: null }
+    : await resolveLoreForTask(kind, {
+      idea,
+      bundle: opts.bundle,
+      maxChars: opts.loreMaxChars,
+      loreContext: opts.loreContext,
+    });
+  const loreText = lore.text;
+  if (!opts.skipRecord) recordLoreRound('AI 造物 · ' + kind, { route: lore.route, ctx: lore.ctx });
   const loreBlock = loreText ? '\n【指定世界书条目（必须遵守）】\n' + loreText + '\n' : '';
   const labels = { equipment: '装备', item: '道具', asset: '资产', skill: '技能', partner: '伙伴', background: '开局剧情' };
   const tplId = kind === 'partner' ? 'partner_gen' : (kind === 'background' ? 'opening_background' : 'zaowu_forge');
@@ -4391,6 +4517,7 @@ async function forgeZaowuItemWithAI(kind, idea, opts) {
       libraryAdded,
       libraryReason,
       learnedSummary: (refInfo && refInfo.labels) || [],
+      loreRoute: summarizeLoreRoute(lore),
       raw: out,
     };
   } catch (e) {
@@ -4401,8 +4528,16 @@ async function forgeZaowuItemWithAI(kind, idea, opts) {
 
 async function generateCharacterProfileWithAI(idea, opts) {
   opts = opts || {};
-  const loreText = opts.loreText != null ? opts.loreText : await getLoreText();
-  if (!opts.skipRecord) recordLoreRound('AI 主角设定');
+  const lore = opts.loreText != null
+    ? { text: String(opts.loreText || ''), route: null }
+    : await resolveLoreForTask('character', {
+      idea,
+      bundle: opts.bundle,
+      maxChars: opts.loreMaxChars,
+      loreContext: opts.loreContext,
+    });
+  const loreText = lore.text;
+  if (!opts.skipRecord) recordLoreRound('AI 主角设定', { route: lore.route, ctx: lore.ctx });
   const loreBlock = loreText ? '\n【指定世界书条目（必须遵守）】\n' + loreText + '\n' : '';
   const ctxSummary = resolveCurrentAiContext(opts);
   const contextBlock = ctxSummary ? '\n【当前界面已有设定上下文（可在其基础上调整或补全）】\n' + ctxSummary + '\n' : '';
@@ -4446,6 +4581,7 @@ async function generateCharacterProfileWithAI(idea, opts) {
       kind: 'character',
       character,
       learnedSummary: (refInfo && refInfo.labels) || [],
+      loreRoute: summarizeLoreRoute(lore),
       raw: out,
     };
   } catch (e) {
@@ -4461,6 +4597,450 @@ async function generateSingleItemWithAI(target, idea, opts) {
 
 async function generatePartnerWithAI(idea, opts) {
   return forgeZaowuItemWithAI('partner', idea, opts);
+}
+
+/* ---------- 21_lore_router.js ---------- */
+/* =============================================================
+ * 21_lore_router.js · 世界书条目自动挑选（本地规则路由）
+ *
+ * 设计目标：
+ *   1. 生成时按「任务 + 当前掷骰/构想」自动挑选绑定卡里启用的世界书条目；
+ *   2. 全程本地规则匹配，不额外调用模型；
+ *   3. 只处理绑定角色卡允许、且条目本身启用的内容（未启用条目在读库阶段即被剔除）；
+ *   4. 手动勾选只作为补充，自动命中可在面板里逐条排除纠错。
+ * ============================================================= */
+
+const LORE_ROUTE_DYNAMIC_MAX = 16;
+const LORE_ROUTE_MIN_SCORE = 34;
+const LORE_ROUTE_BLOCK_RE = /时间合理性审查|阿斯塔利亚众神|交通方式与速度参考|审美叙事原则|任务与委托规则|状态规则|经济价格|社会风尚|伦理观念|世界规则|产业概览|冒险区域概览|好感度|复活机制|InitVar|变量输出规则|变量更新规则|变量修改日志|公共函数|mvu_update|TavernDB|ACU记忆|记忆表|输出格式|分隔线|分割线/i;
+
+const LORE_TASK_LABELS = {
+  opening: '完整开局',
+  character: '主角设定',
+  partner: '伙伴',
+  equipment: '装备',
+  item: '道具',
+  skill: '技能',
+  asset: '资产',
+  background: '开局剧情',
+  polish: '开场白润色',
+  generic: '通用',
+};
+
+const LORE_TASK_FAMILY = {
+  opening: 'create',
+  character: 'create',
+  partner: 'create',
+  equipment: 'item',
+  item: 'item',
+  skill: 'item',
+  asset: 'item',
+  background: 'narrative',
+  polish: 'narrative',
+  generic: 'create',
+};
+
+/* 固定规则：每个 ruleId 只取一条，DLC > 命定本体 > 其它书 */
+const LORE_ROUTE_RULES = [
+  { id: 'core_table', re: /核心数值表/, reason: '核心数值', weight: 120, families: ['create', 'item'], fixed: true },
+  { id: 'quality_limit', re: /品质效果限定/, reason: '品质限定', weight: 112, families: ['create', 'item'], fixed: true },
+  { id: 'gen_rule', re: /技能装备道具生成规则|造物生成规则|生成规则与效果/, reason: '造物规则', weight: 104, families: ['create', 'item'], fixed: true },
+  { id: 'diversity', re: /效果多样化规则/, reason: '效果多样', weight: 98, families: ['create', 'item'] },
+  { id: 'char_guide', re: /角色辅助指导/, reason: '角色辅助', weight: 86, families: ['create'], fixed: true },
+  { id: 'life_tier', re: /生命层级与社会阶级/, reason: '生命层级', weight: 80, families: ['create'], fixed: true },
+  { id: 'world_main', re: /世界主设定/, reason: '世界主设定', weight: 78, families: ['create', 'narrative'], fixed: true },
+  { id: 'stairway', re: /登神长阶/, reason: '登神长阶', weight: 70, families: ['create'], when: c => c.level >= 13 || /登神|神格|神位|成神|神国/.test(c.text) },
+  { id: 'naming', re: /角色命名指导/, reason: '命名指导', weight: 66, families: ['create'] },
+  { id: 'dae_kingdom', re: /大渊王朝/, reason: '大渊王朝', weight: 64, families: ['create', 'item', 'narrative'], when: c => !!c.dlc },
+  { id: 'race_overview', re: /种族概览/, reason: '种族概览', weight: 62, families: ['create', 'narrative'], when: c => !!c.raceShort },
+  { id: 'race_blood', re: /种族血脉/, reason: '种族血脉', weight: 60, families: ['create', 'narrative'], when: c => !!c.raceShort },
+  { id: 'arcane', re: /超凡认知与魔导工艺/, reason: '魔导工艺', weight: 58, families: ['create', 'item'], when: c => /魔导|魔法|法术|炼金|符文|工坊|机械/.test(c.text) },
+  { id: 'faction_overview', re: /势力概览/, reason: '势力概览', weight: 56, families: ['create', 'narrative'], when: c => !!c.faction },
+  { id: 'god_kin', re: /神裔&?神明|神裔与神明/, reason: '神裔神明', weight: 52, families: ['create', 'narrative'], when: c => /神裔|神明|教会|信仰|祭司|圣国|裁判所|圣堂/.test(c.text) },
+  { id: 'org_overview', re: /组织概览/, reason: '组织概览', weight: 46, families: ['create', 'narrative'], when: c => !!c.faction },
+];
+
+const LORE_IDEA_HINTS = [
+  { reason: '魔导', re: /魔导|魔法|法术|炼金|符文|工坊|机械/, titleRe: /魔导|魔法|法术|炼金|符文|超凡认知|工艺|工坊/ },
+  { reason: '神系', re: /神裔|神明|教会|信仰|祭司|圣国|裁判所|圣堂/, titleRe: /神裔|神明|教会|信仰|祭司|圣国|裁判所|圣堂/ },
+  { reason: '海洋', re: /海|港|船|航海|灯塔/, titleRe: /海|港|船|航海|灯塔|航路/ },
+  { reason: '冰雪', re: /冰|雪|霜|北境|极境/, titleRe: /冰|雪|霜|北境|极境|诺斯/ },
+  { reason: '森林', re: /森林|精灵|林地|树/, titleRe: /森林|精灵|林地|卢森|树/ },
+  { reason: '王朝', re: /王朝|皇族|贵族|王庭|皇室/, titleRe: /王朝|皇族|贵族|王庭|皇室/ },
+  { reason: '战争', re: /战争|军团|军队|战斗|骑士|佣兵/, titleRe: /战斗|军团|军队|骑士|佣兵|战争/ },
+];
+
+function loreEntryKey(entry) {
+  return String((entry && entry.book) || '') + '#' + Number(entry && entry.uid);
+}
+
+function loreSourceRank(entry) {
+  if (entry && entry.source === 'dlc') return 0;
+  const book = String((entry && entry.book) || '');
+  if (/命定之诗与黄昏之歌/.test(book)) return 1;
+  if (/命定/.test(book)) return 2;
+  return 3;
+}
+
+function isLoreRuleTableEntry(entry) {
+  return /核心数值表|品质效果限定|生成规则|效果多样化|生命层级与社会阶级|角色辅助指导/.test(String((entry && entry.comment) || ''));
+}
+
+/** 把开局/任务上下文归一化成路由需要的字段；缺字段时全部容错 */
+function buildLoreRouteContext(input) {
+  const src = input && typeof input === 'object' ? input : {};
+  const bundle = src.bundle && typeof src.bundle === 'object' ? src.bundle : null;
+  const hero = (bundle && bundle.hero) || {};
+  const world = (bundle && bundle.world) || {};
+  const region = world.region || {};
+  const task = String(src.task || 'generic');
+  const idea = String(src.idea || '').trim();
+  // 空白开局（未起名、未写背景）只是界面占位，不应把默认的人类/帝国当成生成上下文。
+  const blankOpening = !!(bundle
+    && !String(hero.name || '').trim()
+    && !String((bundle.background && bundle.background.description) || '').trim());
+
+  const raceName = String(src.raceName || (!blankOpening && (hero.raceName || (hero.race && hero.race.name))) || '').trim();
+  const raceShort = raceName.split(/[-－·]/)[0].trim();
+  const place = blankOpening ? '' : String(world.地点 || '');
+  const placeParts = place.split('-').map(s => s.trim()).filter(Boolean);
+  const faction = String(src.faction || (!blankOpening && region.势力) || placeParts[2] || '').trim();
+  const regionName = String(src.regionName || (!blankOpening && region.方位) || placeParts[1] || placeParts[0] || '').trim();
+  const city = String(src.city || (!blankOpening && world.city) || placeParts[3] || '').trim();
+  const level = Math.max(0, Number(src.level != null ? src.level : hero.level) || 0);
+  const identities = blankOpening ? [] : (Array.isArray(hero.identities) ? hero.identities : (hero.identity ? [hero.identity] : []));
+  const jobs = blankOpening ? [] : (Array.isArray(hero.jobs) ? hero.jobs : []);
+  const hook = blankOpening ? '' : ((bundle && bundle.hook && bundle.hook.title) || '');
+  const background = blankOpening ? '' : String((bundle && bundle.background && bundle.background.description) || '').slice(0, 240);
+  const dlc = src.dlc != null
+    ? !!src.dlc
+    : (/大渊/.test([raceName, faction, regionName, city, place, idea].join(' '))
+      || !!(bundle && !blankOpening && bundle.options && bundle.options.region === 'dae'));
+
+  const text = [idea, raceName, faction, regionName, city, hook, background, ...identities, ...jobs]
+    .filter(Boolean).join(' ');
+
+  return {
+    task,
+    family: LORE_TASK_FAMILY[task] || 'create',
+    label: LORE_TASK_LABELS[task] || '通用',
+    idea,
+    text,
+    raceName,
+    raceShort,
+    faction,
+    regionName,
+    city,
+    level,
+    dlc,
+  };
+}
+
+/** 去掉 [前缀] 与括号注释后，把条目标题切成可匹配的词 */
+function loreTitleTokens(comment) {
+  const clean = String(comment || '')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/[（(][^)）]*[)）]/g, ' ')
+    .replace(/[《》【】]/g, ' ');
+  return clean
+    .split(/[\s·、，,。:：;；\/|｜\-—_+]+/)
+    .map(s => s.trim())
+    .filter(s => s.length >= 2 && s.length <= 12);
+}
+
+/** 动态条目的相关性打分：只认标题/子分类/书名与上下文的交集，避免正文误命中 */
+function scoreLoreEntry(entry, ctx) {
+  const title = String((entry && entry.comment) || '');
+  const sub = String((entry && entry.subCategory) || '');
+  const book = String((entry && entry.book) || '');
+  let score = 0;
+  const reasons = [];
+
+  if (ctx.faction && (title.includes(ctx.faction) || sub.includes(ctx.faction))) {
+    score += 56;
+    reasons.push('势力');
+  }
+  if (ctx.raceShort && (title.includes(ctx.raceShort) || sub.includes(ctx.raceShort))) {
+    score += 50;
+    reasons.push('种族');
+  }
+  if (ctx.city && (title.includes(ctx.city) || book.includes(ctx.city))) {
+    score += 36;
+    reasons.push('地点');
+  }
+  if (ctx.dlc && /大渊/.test(title)) {
+    score += 34;
+    reasons.push('DLC');
+  }
+
+  const tokens = loreTitleTokens(title);
+  const hit = tokens.find(token => ctx.text.includes(token));
+  if (hit) {
+    score += 44;
+    reasons.push('主题');
+  }
+
+  for (const hint of LORE_IDEA_HINTS) {
+    if (!hint.re.test(ctx.text) || !hint.titleRe.test(title)) continue;
+    score += 34;
+    reasons.push(hint.reason);
+    break;
+  }
+
+  return { score, reason: Array.from(new Set(reasons)).join(' · ') };
+}
+
+/**
+ * 按预算拼装世界书原文。
+ * 返回：text / chars / usedEntries / truncated / manualChars / manualTruncated
+ */
+function assembleLoreText(entries, budget, opts) {
+  opts = opts || {};
+  const numeric = Number(budget);
+  const unlimited = !Number.isFinite(numeric) || numeric <= 0;
+  const limit = unlimited ? Infinity : Math.max(0, numeric);
+  const strip = opts.stripWorkshopMeta !== false;
+  const blocks = [];
+  const usedEntries = [];
+  const truncated = [];
+  let used = 0;
+
+  (entries || []).forEach(entry => {
+    if (!entry) return;
+    const head = `【${entry.book} · ${entry.comment}】`;
+    const raw = String(entry.content || '');
+    const body = strip ? stripWorkshopMetaComments(raw) : raw;
+    const block = head + '\n' + body;
+    if (!unlimited && used + block.length > limit) {
+      const room = limit - used - head.length - 4;
+      if (room > 120) {
+        const partial = head + '\n' + body.slice(0, room);
+        blocks.push(partial);
+        usedEntries.push(Object.assign({}, entry, { chars: partial.length, partial: true }));
+        used = limit;
+      } else {
+        truncated.push(entry);
+      }
+      return;
+    }
+    used += block.length + 2;
+    blocks.push(block);
+    usedEntries.push(Object.assign({}, entry, { chars: block.length }));
+  });
+
+  let text = blocks.join('\n\n');
+  let manualChars = 0;
+  let manualTruncated = false;
+  const manual = String(opts.manual || '').trim();
+  if (manual) {
+    const head = '【手动补充】\n';
+    const sep = text ? '\n\n' : '';
+    const block = sep + head + manual;
+    if (!unlimited && text.length + block.length > limit) {
+      const room = limit - text.length - sep.length - head.length - 4;
+      if (room > 60) {
+        text += sep + head + manual.slice(0, room);
+        manualChars = room;
+      } else {
+        manualTruncated = true;
+      }
+    } else {
+      text += block;
+      manualChars = block.length;
+    }
+  }
+
+  return { text, chars: text.length, usedEntries, truncated, manualChars, manualTruncated };
+}
+
+/**
+ * 只读路由：给一批已分级的世界书算「本次该带哪些条目」。
+ * books 必须来自 listLorebooks({ includeDisabled: false }) 或绑定卡过滤后的结果。
+ */
+function routeLoreFromBooks(books, ctxInput, opts) {
+  opts = opts || {};
+  const ctx = (ctxInput && ctxInput.family) ? ctxInput : buildLoreRouteContext(ctxInput || {});
+  const budget = Number.isFinite(Number(opts.budget)) ? Number(opts.budget) : Number(loreState.budget);
+  const picked = [];
+  const seen = new Set();
+
+  const ruleSorted = LORE_ROUTE_RULES.slice().sort((a, b) => b.weight - a.weight);
+  ruleSorted.forEach(rule => {
+    if (rule.families && !rule.families.includes(ctx.family)) return;
+    if (typeof rule.when === 'function' && !rule.when(ctx)) return;
+    let best = null;
+    (books || []).forEach(book => {
+      (book.entries || []).forEach(entry => {
+        if (!entry || entry.enabled === false) return;
+        if (LORE_ROUTE_BLOCK_RE.test(entry.comment) || LORE_ROUTE_BLOCK_RE.test(book.name)) return;
+        if (!rule.re.test(entry.comment)) return;
+        const cand = Object.assign({}, entry, {
+          book: book.name,
+          reason: rule.reason,
+          ruleId: rule.id,
+          fixed: !!rule.fixed,
+          score: rule.weight,
+        });
+        if (!best || loreSourceRank(cand) < loreSourceRank(best)) best = cand;
+      });
+    });
+    if (!best) return;
+    const key = loreEntryKey(best);
+    if (seen.has(key)) return;
+    seen.add(key);
+    picked.push(best);
+  });
+
+  const dynamic = [];
+  const titleSeen = new Set();
+  (books || []).forEach(book => {
+    (book.entries || []).forEach(entry => {
+      if (!entry || entry.enabled === false) return;
+      if (LORE_ROUTE_BLOCK_RE.test(entry.comment) || LORE_ROUTE_BLOCK_RE.test(book.name)) return;
+      const key = loreEntryKey({ book: book.name, uid: entry.uid });
+      if (seen.has(key)) return;
+      const titleKey = String(entry.comment || '').replace(/\s/g, '');
+      if (titleSeen.has(titleKey)) return;
+      if (isLoreRuleTableEntry(entry) && ctx.family === 'narrative') return;
+      const scored = scoreLoreEntry(Object.assign({}, entry, { book: book.name }), ctx);
+      if (scored.score < LORE_ROUTE_MIN_SCORE) return;
+      titleSeen.add(titleKey);
+      dynamic.push(Object.assign({}, entry, {
+        book: book.name,
+        reason: scored.reason || '主题相关',
+        fixed: false,
+        score: scored.score,
+      }));
+    });
+  });
+  dynamic.sort((a, b) => b.score - a.score);
+
+  const all = picked.concat(dynamic.slice(0, LORE_ROUTE_DYNAMIC_MAX));
+  const assembly = assembleLoreText(all, budget, {
+    stripWorkshopMeta: loreState.stripWorkshopMeta,
+    manual: opts.withManual === false ? '' : loreState.manual,
+  });
+  const usedKeys = new Set(assembly.usedEntries.map(loreEntryKey));
+  const kept = all.filter(entry => usedKeys.has(loreEntryKey(entry)));
+  const truncated = all.filter(entry => !usedKeys.has(loreEntryKey(entry)));
+
+  return {
+    auto: true,
+    ctx,
+    picked: kept,
+    truncated,
+    fixedCount: kept.filter(entry => entry.fixed).length,
+    dynamicCount: kept.filter(entry => !entry.fixed).length,
+    chars: assembly.chars,
+    text: assembly.text,
+    budget,
+    manualChars: assembly.manualChars,
+    manualTruncated: assembly.manualTruncated,
+  };
+}
+
+/** 读库并路由（会走绑定卡过滤；默认不含未启用条目） */
+async function routeLoreEntries(ctxInput, opts) {
+  opts = opts || {};
+  const ctx = buildLoreRouteContext(ctxInput || {});
+  const books = opts.books || await listLorebooks({ includeDisabled: false });
+  return routeLoreFromBooks(books, ctx, opts);
+}
+
+/**
+ * 生效条目 = 自动命中（可被 excluded 排除）+ 手动补充。
+ * 预算内先放固定规则条目与手动补充，再放动态设定条目。
+ */
+async function getEffectiveLoreEntries(opts) {
+  opts = opts || {};
+  const ctx = opts.context || buildLoreRouteContext({});
+  const books = opts.books || await listLorebooks({ includeDisabled: false });
+  const route = loreState.auto !== false
+    ? routeLoreFromBooks(books, ctx, { budget: opts.budget, withManual: false })
+    : null;
+
+  const excluded = new Set((loreState.excluded || []).map(loreEntryKey));
+  const out = [];
+  const seen = new Set();
+  const push = (entry, extra) => {
+    const key = loreEntryKey(entry);
+    if (!entry || seen.has(key) || excluded.has(key)) return;
+    seen.add(key);
+    out.push(Object.assign({}, entry, extra || {}));
+  };
+
+  const fixed = route ? route.picked.filter(entry => entry.fixed) : [];
+  const dynamic = route ? route.picked.filter(entry => !entry.fixed) : [];
+  const manual = await getSelectedLoreEntries(books);
+
+  fixed.forEach(entry => push(entry));
+  manual.forEach(entry => push(entry, { reason: '手动补充', manual: true }));
+  dynamic.forEach(entry => push(entry));
+
+  return {
+    entries: out,
+    route,
+    ctx,
+    autoCount: route ? route.picked.length : 0,
+    manualCount: manual.length,
+    excludedCount: excluded.size,
+  };
+}
+
+/**
+ * 生成任务入口：解析任务上下文 → 自动挑选 → 拼装预算内的原文。
+ * 返回 { ctx, route, entries, text, chars, budget, truncatedCount, ... }
+ */
+async function resolveLoreForTask(task, opts) {
+  opts = opts || {};
+  const ctx = buildLoreRouteContext(Object.assign({}, opts.loreContext || {}, {
+    task: task || 'generic',
+    idea: opts.idea,
+    bundle: opts.bundle,
+  }));
+  const books = opts.books || await listLorebooks({ includeDisabled: false });
+  const effective = await getEffectiveLoreEntries({ context: ctx, books, budget: opts.budget });
+  const budget = opts.maxChars != null ? Number(opts.maxChars) : Number(loreState.budget);
+  const assembly = assembleLoreText(effective.entries, budget, {
+    stripWorkshopMeta: loreState.stripWorkshopMeta,
+    manual: loreState.manual,
+  });
+  const usedKeys = new Set(assembly.usedEntries.map(loreEntryKey));
+  const keptEntries = effective.entries.filter(entry => usedKeys.has(loreEntryKey(entry)));
+  const routeTruncated = effective.route ? effective.route.truncated.length : 0;
+
+  return {
+    ctx,
+    route: effective.route,
+    entries: keptEntries,
+    text: assembly.text,
+    chars: assembly.chars,
+    budget,
+    autoCount: effective.autoCount,
+    manualCount: effective.manualCount,
+    excludedCount: effective.excludedCount,
+    truncatedCount: routeTruncated + assembly.truncated.length,
+  };
+}
+
+/** 给 UI / API 用的轻量摘要，不把全部原文塞回调用方 */
+function summarizeLoreRoute(lore) {
+  if (!lore) return null;
+  const route = lore.route || null;
+  const entries = lore.entries || (route ? route.picked : []);
+  return {
+    auto: !!route,
+    pickedCount: entries.length,
+    autoCount: route ? route.picked.length : 0,
+    fixedCount: route ? route.fixedCount : 0,
+    dynamicCount: route ? route.dynamicCount : 0,
+    manualCount: lore.manualCount || 0,
+    excludedCount: lore.excludedCount || 0,
+    chars: lore.chars || 0,
+    budget: lore.budget != null ? lore.budget : Number(loreState.budget),
+    truncatedCount: lore.truncatedCount || 0,
+    labels: entries.slice(0, 10).map(entry => entry.comment),
+  };
 }
 
 /* ---------- 25_zaowu.js ---------- */
@@ -6806,11 +7386,12 @@ class FoeAiStudioModal {
       } else {
         st.result = r;
         this.enh.refresh();
+        const loreNote = r.loreRoute && r.loreRoute.pickedCount ? `，带上世界书 ${r.loreRoute.pickedCount} 条` : '';
         if (st.autoApply) {
           applyToCustomStart(r.preset, { autoFitPoints: st.autoFitPoints });
-          this.notice(`生成成功！已存入自定义类 ${r.librarySave ? r.librarySave.savedCount : 0} 项并回填界面`, 'success');
+          this.notice(`生成成功！已存入自定义类 ${r.librarySave ? r.librarySave.savedCount : 0} 项并回填界面${loreNote}`, 'success');
         } else {
-          this.notice(`生成成功！产物已先按最低档存入自定义类 ${r.librarySave ? r.librarySave.savedCount : 0} 项`, 'success');
+          this.notice(`生成成功！产物已先按最低档存入自定义类 ${r.librarySave ? r.librarySave.savedCount : 0} 项${loreNote}`, 'success');
         }
       }
     } catch (e) {
@@ -7132,28 +7713,35 @@ class FoeAiStudioModal {
     // 绑定卡世界书快捷区
     const loreCard = foeEl(doc, 'div', 'foe-ai-card');
     const lInfo = this.loreInfo;
-    const lState = typeof getLoreState === 'function' ? getLoreState() : { selected: [] };
-    loreCard.append(foeEl(doc, 'b', '', `📚 绑定卡世界书（已选 ${(lState.selected || []).length} 条）`));
+    const lState = typeof getLoreState === 'function' ? getLoreState() : { selected: [], auto: true };
+    const autoOn = lState.auto !== false;
+    const autoCount = lInfo && Number(lInfo.autoCount) ? Number(lInfo.autoCount) : 0;
+    loreCard.append(foeEl(doc, 'b', '', `📚 绑定卡世界书（自动 ${autoOn ? autoCount : '关'} + 手动 ${(lState.selected || []).length}）`));
     if (this.loreLoading) {
       loreCard.append(foeEl(doc, 'p', 'foe-muted', '正在读取绑定角色卡世界书…'));
     } else if (lInfo && lInfo.books && lInfo.books.length) {
       const lActs = foeEl(doc, 'div', 'foe-ai-row');
       lActs.append(
+        foeBtn(doc, autoOn ? '🤖 自动挑选：开' : '🤖 自动挑选：关', async () => {
+          if (typeof setLoreAuto === 'function') setLoreAuto(!autoOn);
+          await this.refreshLoreInfo();
+        }, autoOn ? 'foe-primary' : ''),
         foeBtn(doc, '✨ 一键勾选建角推荐 (DLC优先)', async () => {
           if (typeof autoSelectRecommendedLore === 'function') {
             const r = await autoSelectRecommendedLore(lInfo.books);
-            this.notice(`已勾选 ${r.count} 条建角推荐设定`, 'success');
+            this.notice(`已勾选 ${r.count} 条建角推荐设定（手动补充）`, 'success');
             await this.refreshLoreInfo();
           }
-        }, 'foe-primary'),
-        foeBtn(doc, '清空世界书选择', async () => {
+        }),
+        foeBtn(doc, '清空手动选择', async () => {
           if (typeof setLoreSelection === 'function') setLoreSelection([]);
           await this.refreshLoreInfo();
         }),
         foeBtn(doc, '↻ 刷新世界书', () => this.refreshLoreInfo())
       );
       loreCard.append(lActs);
-      loreCard.append(foeEl(doc, 'div', 'foe-muted', `当前绑定卡允许：${lInfo.books.map(b => `${b.name}(${b.selectedCount}/${b.entries.length})`).join(' · ')}`));
+      const disabledNote = lInfo.disabledCount ? ` ｜ 未启用已排除 ${lInfo.disabledCount} 条` : '';
+      loreCard.append(foeEl(doc, 'div', 'foe-muted', `当前绑定卡允许：${lInfo.books.map(b => `${b.name}(${b.effectiveCount || 0}/${b.entries.length})`).join(' · ')}${disabledNote}`));
     } else {
       loreCard.append(
         foeEl(doc, 'p', 'foe-muted', '未检测到已选世界书条目，点下方按钮读取。'),
@@ -10978,7 +11566,7 @@ function buildPanelHtml() {
           <summary>✨ AI 一键生成完整开局（学习原版预设 · 产物先存自定义类）</summary>
           <div class="do-card do-ai-card" style="margin-top:10px">
             <div class="do-cardtitle">AI 一键生成自定义开局 <span class="do-tag" data-ai-provider>跟设置同步</span></div>
-            <p class="do-hint">会带上你在「世界书」页勾选的世界书条目与原版内置开局预设范例，生成产物自动按同品质最低档先存入自定义类，再载入工作台。模型在右上角 ⚙ 设置里连接。</p>
+            <p class="do-hint">生成时按任务与当前掷骰自动挑选绑定卡的世界书条目；手动勾选只作补充。生成产物自动按同品质最低档先存入自定义类，再载入工作台。模型在右上角 ⚙ 设置里连接。</p>
             <label class="do-field"><span>开局构想</span>
               <textarea class="do-input" data-ai-idea rows="2" spellcheck="false" placeholder="例如：大渊王朝西极关落魄剑修，Lv.3，带一把祖传断剑"></textarea></label>
             <label class="do-field"><span>额外约束（可选）</span>
@@ -11121,9 +11709,15 @@ function buildPanelHtml() {
     </section>
 
     <section class="do-pane" data-pane="lore" hidden>
-      <div class="do-set-hint">
-        <span>选书与勾条目只管这里；模型接口、提示词、数据出口已移入 <b>⚙ 设置</b>。当前模型：<b data-provider-inline>检测中…</b></span>
-        <button class="do-btn ghost do-btn-tiny" data-act="open-settings">⚙ 打开设置</button>
+      <div class="do-card">
+        <div class="do-cardtitle">🤖 自动挑选 <span class="do-tag" data-lore-auto-tag>已开启</span></div>
+        <p class="do-hint">生成时按任务与当前掷骰/构想自动挑条目；只读绑定卡里<b>已启用</b>的条目，未启用条目直接排除。手动勾选=补充，自动面板里可逐条排除纠错。全程本地规则，不额外调用模型。</p>
+        <label class="do-switch"><input type="checkbox" data-lore-auto checked> 生成时自动挑选世界书条目</label>
+        <div class="do-actions">
+          <button class="do-btn primary" data-act="lore-route-preview">🔍 预演本次挑选</button>
+          <button class="do-btn ghost" data-act="lore-route-clear-excluded">↺ 恢复被排除条目</button>
+        </div>
+        <div class="do-lore-route" data-lore-route-list><p class="do-none">点「预演」查看本次会带上的条目。</p></div>
       </div>
 
       <div class="do-card">
@@ -11172,11 +11766,12 @@ function buildPanelHtml() {
         <div class="do-grid two">
           <label class="do-field"><span>搜索条目</span>
             <input class="do-input" data-lore-search placeholder="按标题或原文内容筛选" spellcheck="false"></label>
-          <label class="do-field"><span>字数预算（0=不截断）</span>
-            <input class="do-input" data-lore-budget type="number" min="0" step="1000" value="24000"></label>
+          <label class="do-field"><span>字数预算（0=不截断，默认 60000）</span>
+            <input class="do-input" data-lore-budget type="number" min="0" step="1000" value="60000"></label>
         </div>
+        <p class="do-hint">预算只限制世界书原文；生成时还会叠加系统提示与范例，过大可能超出模型上下文。自动挑选按预算从上往下装，超出会提示截断条数。</p>
         <div class="do-switchrow">
-          <label class="do-switch"><input type="checkbox" data-lore-only-selected> 只看当前已勾条目</label>
+          <label class="do-switch"><input type="checkbox" data-lore-only-selected> 只看手动已勾条目</label>
           <label class="do-switch"><input type="checkbox" data-lore-strip checked> 发送时隐藏工坊元注释(&lt;%#...%&gt;)</label>
         </div>
 
@@ -12057,13 +12652,44 @@ function applyEditJson() {
   toast(next.warnings.length ? `已应用 JSON，${next.warnings.length} 条提示` : '已应用 JSON', 3000);
 }
 
-/* ---------- 分世界书 × 条目前缀自动分类 + 每轮选择保存 ---------- */
-const LORE_UI = { books: [], book: '__all__', prefix: '__all__' };
+/* ---------- 分世界书 × 条目前缀自动分类 + 自动挑选 + 每轮选择保存 ---------- */
+const LORE_UI = { books: [], book: '__all__', prefix: '__all__', info: null, route: null };
 
 function loreSelectedSet() {
   const set = new Set();
   (getLoreState().selected || []).forEach(x => set.add(x.book + '#' + Number(x.uid)));
   return set;
+}
+
+/** 当前界面的路由上下文：优先用工作台里的开局，加上 AI 构想输入框 */
+function uiLoreContext() {
+  const ideaEl = UI.root ? UI.root.querySelector('[data-ai-idea]') : null;
+  const forgeKindEl = UI.root ? UI.root.querySelector('[data-forge-kind]') : null;
+  const forgeKind = forgeKindEl && forgeKindEl.value;
+  const task = (UI.state.editSub === 'zaowu' && forgeKind) ? forgeKind : 'opening';
+  return buildLoreRouteContext({
+    task,
+    idea: (ideaEl && ideaEl.value) || '',
+    bundle: UI.state.bundle || null,
+  });
+}
+
+function currentAutoRoute() {
+  if (getLoreState().auto === false || !LORE_UI.books.length) return null;
+  try { return routeLoreFromBooks(LORE_UI.books, uiLoreContext(), {}); } catch (e) { return null; }
+}
+
+function findLoreEntry(book, uid) {
+  const hit = (LORE_UI.books || []).find(b => b.name === book);
+  return hit ? hit.entries.find(e => Number(e.uid) === Number(uid)) : null;
+}
+
+function loreSnapshotCount(snapshot) {
+  const set = new Set();
+  ((snapshot && snapshot.selected) || []).forEach(x => set.add(x.book + '#' + Number(x.uid)));
+  const route = snapshot && snapshot.route;
+  ((route && route.picked) || []).forEach(x => set.add(x.book + '#' + Number(x.uid)));
+  return set.size;
 }
 
 function renderLoreProfilesSelect() {
@@ -12075,14 +12701,14 @@ function renderLoreProfilesSelect() {
   if (profiles.length) {
     opts.push('<optgroup label="命名方案">');
     profiles.forEach(p => {
-      opts.push(`<option value="profile:${esc(p.id)}">[方案] ${esc(p.name)}（${(p.selected || []).length} 条）</option>`);
+      opts.push(`<option value="profile:${esc(p.id)}">[方案] ${esc(p.name)}（${loreSnapshotCount(p)} 条）</option>`);
     });
     opts.push('</optgroup>');
   }
   if (rounds.length) {
     opts.push('<optgroup label="每轮记录">');
     rounds.forEach(r => {
-      opts.push(`<option value="round:${esc(r.id)}">[轮次] ${esc(r.name)}（${(r.selected || []).length} 条）</option>`);
+      opts.push(`<option value="round:${esc(r.id)}">[轮次] ${esc(r.name)}（${loreSnapshotCount(r)} 条）</option>`);
     });
     opts.push('</optgroup>');
   }
@@ -12124,6 +12750,11 @@ function renderLoreEntries() {
   const q = ((UI.root.querySelector('[data-lore-search]') && UI.root.querySelector('[data-lore-search]').value) || '').trim().toLowerCase();
   const onlySel = UI.state.loreOnlySelected;
   const set = loreSelectedSet();
+  const excludedSet = new Set((getLoreState().excluded || []).map(loreEntryKey));
+  const autoRoute = currentAutoRoute();
+  const autoSet = new Set(((autoRoute && autoRoute.picked) || [])
+    .filter(entry => !excludedSet.has(loreEntryKey(entry)))
+    .map(loreEntryKey));
 
   const pool = [];
   LORE_UI.books.forEach(b => {
@@ -12172,7 +12803,7 @@ function renderLoreEntries() {
                 <em class="do-badge do-badge-${e.source}">${e.source === 'dlc' ? 'DLC' : (e.source === 'base' ? '原版' : '自建')}</em>
                 ${esc(e.comment)}
               </b>
-              <i>${esc(e.book)} · ${e.content.length} 字</i>
+              <i>${esc(e.book)} · ${e.content.length} 字${autoSet.has(e.book + '#' + Number(e.uid)) ? ' · <em class="do-auto-flag">自动</em>' : ''}</i>
             </span>
           </label>`).join('')}
       </div>
@@ -12185,9 +12816,75 @@ async function updateLoreStatusBar() {
   const status = UI.root.querySelector('[data-lore-status]');
   if (!status) return;
   const st = getLoreState();
-  const text = await getLoreText();
-  const bgtLabel = st.budget > 0 ? `${st.budget} 字` : '不限';
-  status.textContent = `${LORE_UI.books.length} 本书 · 已选 ${st.selected.length} 条 · ${text.length}/${bgtLabel}`;
+  const effective = await getEffectiveLoreEntries({ context: uiLoreContext(), books: LORE_UI.books });
+  const assembly = assembleLoreText(effective.entries, Number(st.budget), {
+    stripWorkshopMeta: st.stripWorkshopMeta,
+    manual: st.manual,
+  });
+  const bgtLabel = Number(st.budget) > 0 ? `${st.budget} 字` : '不限';
+  const manualCount = effective.entries.filter(e => e.manual).length;
+  const autoCount = effective.entries.length - manualCount;
+  const autoLabel = st.auto === false ? '关' : autoCount;
+  status.textContent = `${LORE_UI.books.length} 本书 · 自动 ${autoLabel} + 手动 ${manualCount} · ${assembly.chars}/${bgtLabel}`;
+}
+
+async function renderLoreRoutePreview() {
+  const host = UI.root.querySelector('[data-lore-route-list]');
+  if (!host) return;
+  if (!LORE_UI.books.length) {
+    host.innerHTML = '<p class="do-none">没读到绑定卡世界书，自动挑选暂不可用。</p>';
+    await updateLoreStatusBar();
+    return;
+  }
+  const st = getLoreState();
+  const ctx = uiLoreContext();
+  const effective = await getEffectiveLoreEntries({ context: ctx, books: LORE_UI.books });
+  const route = effective.route;
+  const info = LORE_UI.info || {};
+  const budget = Number(st.budget);
+  const excludedSet = new Set((st.excluded || []).map(loreEntryKey));
+  const shown = route ? route.picked.filter(entry => !excludedSet.has(loreEntryKey(entry))) : [];
+  const manualCount = effective.entries.filter(entry => entry.manual).length;
+  const ctxBits = [ctx.raceName, ctx.faction, ctx.level ? 'Lv.' + ctx.level : ''].filter(Boolean).join(' · ');
+
+  const summary = [
+    `任务：${ctx.label}｜上下文：${ctxBits || '未掷骰（按通用规则）'}`,
+    `自动 ${st.auto === false ? '关' : shown.length} 条 + 手动 ${manualCount} 条`,
+    `生效 ${effective.entries.length} 条`,
+    `预算 ${budget > 0 ? budget + ' 字' : '不限'}`,
+  ];
+  if (info.disabledCount) summary.push(`未启用已排除 ${info.disabledCount} 条`);
+
+  const html = [`<p class="do-hint">${esc(summary.join(' ｜ '))}</p>`];
+  if (st.auto === false) {
+    html.push('<p class="do-none">自动挑选已关闭：本次只发送手动勾选的条目。</p>');
+  } else if (!route || !shown.length) {
+    html.push('<p class="do-none">本次没有规则命中的条目；可在下方手动勾选补充。</p>');
+  } else {
+    html.push('<div class="do-route-items">');
+    shown.forEach(entry => {
+      html.push(`<div class="do-route-item">
+        <span class="do-route-main"><b>${esc(entry.comment)}</b><i>${esc(entry.book)} · ${esc(entry.reason || '相关')}${entry.fixed ? ' · 必备' : ''}</i></span>
+        <button type="button" class="do-mini" data-act="lore-route-exclude" data-book="${esc(entry.book)}" data-uid="${entry.uid}">排除</button>
+      </div>`);
+    });
+    html.push('</div>');
+    if (route.truncated && route.truncated.length) {
+      html.push(`<p class="do-hint">预算不足：另有 ${route.truncated.length} 条命中但未带上，可调高预算或手动删减。</p>`);
+    }
+  }
+
+  const excluded = st.excluded || [];
+  if (excluded.length) {
+    html.push('<p class="do-hint" style="margin-top:8px">已排除（点一下恢复）：</p><div class="do-route-excluded">');
+    excluded.forEach(x => {
+      const entry = findLoreEntry(x.book, x.uid);
+      html.push(`<button type="button" class="do-mini" data-act="lore-route-restore" data-book="${esc(x.book)}" data-uid="${x.uid}">${esc(entry ? entry.comment : x.book + '#' + x.uid)} ↺</button>`);
+    });
+    html.push('</div>');
+  }
+  host.innerHTML = html.join('');
+  await updateLoreStatusBar();
 }
 
 async function renderLoreTab() {
@@ -12195,14 +12892,20 @@ async function renderLoreTab() {
   const sel = UI.root.querySelector('[data-lore-book]');
   if (!status || !sel) return;
   status.textContent = '读取中…';
-  const info = await getLoreInfo();
+  const info = await getLoreInfo({ context: uiLoreContext() });
   LORE_UI.books = info.books;
+  LORE_UI.info = info;
   const state = getLoreState();
   LORE_UI.book = state.book || '__all__';
   LORE_UI.prefix = state.prefix || '__all__';
   if (LORE_UI.book !== '__all__' && !info.books.some(b => b.name === LORE_UI.book)) {
     LORE_UI.book = '__all__';
   }
+
+  const autoEl = UI.root.querySelector('[data-lore-auto]');
+  if (autoEl) autoEl.checked = state.auto !== false;
+  const autoTag = UI.root.querySelector('[data-lore-auto-tag]');
+  if (autoTag) autoTag.textContent = state.auto !== false ? '已开启' : '已关闭';
 
   // 渲染绑定卡选择器与状态标签
   const bindTag = UI.root.querySelector('[data-lore-bind-tag]');
@@ -12227,8 +12930,8 @@ async function renderLoreTab() {
   }
 
   const totalEntries = info.books.reduce((s, b) => s + b.entries.length, 0);
-  sel.innerHTML = `<option value="__all__">全部绑定世界书（已选 ${info.selectedCount} / 共 ${totalEntries} 条）</option>`
-    + info.books.map(b => `<option value="${esc(b.name)}">${b.isDlc ? '[DLC] ' : ''}${esc(b.name)}（${b.selectedCount || 0}/${b.entries.length}）</option>`).join('');
+  sel.innerHTML = `<option value="__all__">全部绑定世界书（生效 ${info.effectiveCount || 0} / 共 ${totalEntries} 条）</option>`
+    + info.books.map(b => `<option value="${esc(b.name)}">${b.isDlc ? '[DLC] ' : ''}${esc(b.name)}（${b.effectiveCount || 0}/${b.entries.length}）</option>`).join('');
   sel.value = LORE_UI.book;
 
   const manual = UI.root.querySelector('[data-lore-manual]');
@@ -12243,7 +12946,7 @@ async function renderLoreTab() {
   renderLoreProfilesSelect();
   renderLorePrefixOptions();
   renderLoreEntries();
-  await updateLoreStatusBar();
+  await renderLoreRoutePreview();
 }
 
 function saveLoreManualAndBudget() {
@@ -12257,7 +12960,7 @@ function saveLoreManualAndBudget() {
     prefix: LORE_UI.prefix,
     stripWorkshopMeta: stripEl ? !!stripEl.checked : true,
   });
-  updateLoreStatusBar();
+  renderLoreRoutePreview();
   toast('已保存世界书设置', 2000);
 }
 
@@ -12767,19 +13470,21 @@ async function onAction(act, el) {
       const constraints = (UI.root.querySelector('[data-ai-constraints]') && UI.root.querySelector('[data-ai-constraints]').value) || '';
       const learnNativeEl = UI.root.querySelector('[data-ai-learn-native]');
       const learnNativePresets = learnNativeEl ? !!learnNativeEl.checked : true;
-      toast('AI 正在生成完整开局（按已选世界书规则）…', 8000);
+      toast('AI 正在生成完整开局（按自动挑选的世界书规则）…', 8000);
       const r = await generateFullOpeningWithAI(idea, {
         constraints,
         learnNativePresets,
         saveToLibrary: true,
         useLowestCost: true,
+        bundle: UI.state.bundle || null,
       });
       if (!r.ok) { toast('生成失败：' + r.reason, 4500); break; }
       renderAll(r.bundle);
       renderZaowuSubTab();
       switchTab('sheet');
       const savedCnt = r.librarySave && r.librarySave.savedToStorage ? r.librarySave.savedCount : 0;
-      toast(savedCnt ? `AI 开局完成，已按最低档存入自定义类 ${savedCnt} 项` : 'AI 开局生成完成，可直接存进「自定义开局」或注入', 3800);
+      const loreNote = r.loreRoute && r.loreRoute.pickedCount ? `，带上世界书 ${r.loreRoute.pickedCount} 条` : '';
+      toast(savedCnt ? `AI 开局完成，已按最低档存入自定义类 ${savedCnt} 项${loreNote}` : `AI 开局生成完成${loreNote}，可直接存进「自定义开局」或注入`, 4200);
       break;
     }
     case 'copy-yaml': if (b) copy(toYaml(b), 'stat_data YAML 已复制'); break;
@@ -13089,6 +13794,7 @@ async function onAction(act, el) {
         saveToLibrary: true,
         useLowestCost: true,
         learnNativeExamples: true,
+        bundle: UI.state.bundle || null,
       });
       if (r.ok || r.payload) {
         UI.state.aiForged = {
@@ -13325,16 +14031,42 @@ async function onAction(act, el) {
     case 'lore-recommend': {
       const r = await autoSelectRecommendedLore(LORE_UI.books);
       await renderLoreTab();
-      toast(`已按 DLC 优先自动勾选 ${r.count} 条建角核心设定`, 3200);
+      toast(`已按 DLC 优先勾选 ${r.count} 条建角核心设定（作为手动补充）`, 3200);
+      break;
+    }
+    case 'lore-route-preview': {
+      await renderLoreRoutePreview();
+      break;
+    }
+    case 'lore-route-clear-excluded': {
+      clearLoreExcluded();
+      renderLoreEntries();
+      await renderLoreRoutePreview();
+      toast('已恢复全部被排除的自动条目');
+      break;
+    }
+    case 'lore-route-exclude': {
+      excludeLoreEntry(el.dataset.book, Number(el.dataset.uid));
+      renderLoreEntries();
+      await renderLoreRoutePreview();
+      toast(`已在本次自动挑选中排除「${el.dataset.book}」条目`, 2600);
+      break;
+    }
+    case 'lore-route-restore': {
+      restoreLoreEntry(el.dataset.book, Number(el.dataset.uid));
+      renderLoreEntries();
+      await renderLoreRoutePreview();
+      toast('已恢复该条目');
       break;
     }
     case 'lore-clear': {
       setLoreSelection([]);
       setLoreManual('');
+      clearLoreExcluded();
       const manual = UI.root.querySelector('[data-lore-manual]');
       if (manual) manual.value = '';
       await renderLoreTab();
-      toast('已清空世界书选择');
+      toast('已清空手动选择与排除记录；自动挑选仍按开关生效');
       break;
     }
     case 'lore-group-on':
@@ -13347,17 +14079,19 @@ async function onAction(act, el) {
     case 'lore-profile-save': {
       const inp = UI.root.querySelector('[data-lore-profile-name]');
       const name = inp ? inp.value.trim() : '';
-      const snap = saveLoreProfile(name);
+      const route = currentAutoRoute();
+      const snap = saveLoreProfile(name, route ? { route, ctx: route.ctx } : null);
       if (inp) inp.value = '';
       renderLoreProfilesSelect();
-      toast(`已保存方案「${snap.name}」（${snap.selected.length} 条）`, 2800);
+      toast(`已保存方案「${snap.name}」（${loreSnapshotCount(snap)} 条）`, 2800);
       break;
     }
     case 'lore-round-record': {
       const inp = UI.root.querySelector('[data-lore-profile-name]');
       const label = inp ? inp.value.trim() : '';
-      const snap = recordLoreRound(label || undefined);
-      if (!snap) { toast('当前尚未勾选世界书或填写手动补充'); break; }
+      const route = currentAutoRoute();
+      const snap = recordLoreRound(label || undefined, route ? { route, ctx: route.ctx } : null);
+      if (!snap) { toast('当前既没有自动命中，也没有手动勾选或手动补充'); break; }
       if (inp) inp.value = '';
       renderLoreProfilesSelect();
       toast(`已记录本轮选择：${snap.name}`, 2600);
@@ -13371,7 +14105,7 @@ async function onAction(act, el) {
       const snap = kind === 'profile' ? loadLoreProfile(id) : loadLoreRound(id);
       if (!snap) { toast('记录不存在'); break; }
       await renderLoreTab();
-      toast(`已恢复「${snap.name}」（${(snap.selected || []).length} 条）`, 2800);
+      toast(`已恢复「${snap.name}」（${loreSnapshotCount(snap)} 条）`, 2800);
       break;
     }
     case 'lore-profile-del': {
@@ -13730,13 +14464,22 @@ function mountUI() {
       UI.state.loreOnlySelected = !!ev.target.checked;
       renderLoreEntries();
     }
+    if (ev.target.matches('[data-lore-auto]')) {
+      setLoreAuto(!!ev.target.checked);
+      const tag = UI.root.querySelector('[data-lore-auto-tag]');
+      if (tag) tag.textContent = ev.target.checked ? '已开启' : '已关闭';
+      renderLoreEntries();
+      await renderLoreRoutePreview();
+      toast(ev.target.checked ? '已开启自动挑选：生成时按任务自动选条目' : '已关闭自动挑选：只发送手动勾选的条目', 2800);
+      return;
+    }
     if (ev.target.matches('[data-lore-strip]')) {
       saveLoreState({ stripWorkshopMeta: !!ev.target.checked });
-      updateLoreStatusBar();
+      renderLoreRoutePreview();
     }
     if (ev.target.matches('[data-lore-uid]')) {
       toggleLoreEntry(ev.target.dataset.loreBook, Number(ev.target.dataset.loreUid), !!ev.target.checked);
-      updateLoreStatusBar();
+      renderLoreRoutePreview();
     }
     if (ev.target.matches('[data-llm="mode"]')) {
       if (ev.target.value === 'profile') renderConnectionProfilesSelect();
@@ -13965,7 +14708,7 @@ const DestinyOpening = {
     load: loadPromptOverrides,
   },
 
-  /* 分世界书 × 条目前缀自动分类 + 绑定卡过滤 + 每轮选择方案保存 */
+  /* 分世界书 × 条目前缀自动分类 + 绑定卡过滤 + 自动挑选 + 每轮选择方案保存 */
   lore: {
     list: listLorebooks,
     info: getLoreInfo,
@@ -13980,6 +14723,18 @@ const DestinyOpening = {
     setBudget: setLoreBudget,
     state: getLoreState,
     load: loadLoreState,
+    /* 自动挑选：route 只算不写入；resolve 按任务返回最终原文 */
+    route: routeLoreEntries,
+    preview: resolveLoreForTask,
+    effective: getEffectiveLoreEntries,
+    assemble: assembleLoreText,
+    setAuto: setLoreAuto,
+    excluded: getLoreExcluded,
+    exclude: excludeLoreEntry,
+    restore: restoreLoreEntry,
+    clearExcluded: clearLoreExcluded,
+    contextOf: buildLoreRouteContext,
+    tasks: LORE_TASK_LABELS,
     binding: {
       get: getCardBinding,
       bind: bindCard,
