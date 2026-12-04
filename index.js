@@ -1,5 +1,5 @@
 /* =============================================================
- * 命定开局生成器 / Destiny Opening Forge v2.4.0
+ * 命定开局生成器 / Destiny Opening Forge v2.5.0
  * 世界观：命定之诗与黄昏之歌 v4.3（复兴纪元 488 · 阿斯塔利亚）
  *
  * 扩展用法：整个文件夹放进
@@ -21,7 +21,7 @@
  * 《核心数值总表》《品质效果限定规则》《经济价格指南》
  * ============================================================= */
 
-const VERSION = '2.4.0';
+const VERSION = '2.5.0';
 
 /* 原生自定义开局 1.2.5 同品质最低档转生点消耗与默认资源基址 */
 const CUSTOM_START_DEFAULT_ASSET_BASE = 'https://cdn.poem-of-destiny.com/assets/1.2.5/frontend';
@@ -63,6 +63,75 @@ const CUSTOM_START_TALENT_LIST = [
   { id: 'cs_chuzhong', name: '出众', points: 25, cost: 200, isCustomStart: true, note: '25点基础属性 · 消耗 200 转生点' },
   { id: 'cs_zhuoyue', name: '卓越', points: 28, cost: 300, isCustomStart: true, note: '28点基础属性 · 消耗 300 转生点' },
   { id: 'cs_tianzong', name: '天纵奇才', points: 30, cost: 114514, isCustomStart: true, note: '30点基础属性 · 消耗 114514 转生点' },
+];
+
+/* 第七层级（Lv.25）：世界书《角色辅助指导》的单项硬顶，仅此层级可达 20。
+ * 原版自定义开局前端只按 6 + 层级 + 等级点算，会算出 36；这里统一按 20 收口。 */
+const SEVENTH_TIER_LEVEL = 25;
+const SEVENTH_TIER_HARD_CAP = 20;
+const SEVENTH_TIER_STAGE_META = [
+  { id: 'new', label: '新晋神明', desc: '神位 + 1 条法则（登神仪式刚完成）' },
+  { id: 'consolidated', label: '巩固神格', desc: '神位 + 2 条法则（自行领悟第二法则）' },
+  { id: 'kingdom', label: '开辟神国', desc: '神位 + 2 条法则 + 神国（法则容纳无上限）' },
+];
+
+/* 第七层级一键模板的主题池：神位 / 两条法则 / 神国。
+ * 只写严格 MVU Zod 允许的字段：法则 = { 法则名: { 词条: 纯字符串 } }，神国 = { 名称, 描述 }。 */
+const ASCENSION_THEMES = [
+  {
+    id: 'ember', domain: '余烬与黎明',
+    godHead: '余烬与黎明之主',
+    laws: [
+      { name: '余烬法则', entries: { 权柄: '一切熄灭之物与将熄之火的归属，皆由我裁断', 界限: '不可凭空造出从未燃烧过的火' } },
+      { name: '黎明法则', entries: { 权柄: '长夜将尽之处，第一缕光由我指定', 界限: '无法照亮自愿闭眼之人' } },
+    ],
+    kingdom: { 名称: '余烬王庭', 描述: '一片永远停在日落前一瞬的灰白原野，火种埋在土里，等待被重新点亮。' },
+  },
+  {
+    id: 'tide', domain: '潮汐与深蓝',
+    godHead: '潮汐与深蓝之主',
+    laws: [
+      { name: '潮汐法则', entries: { 权柄: '海面升降、洋流与港湾的呼吸皆随我心意', 界限: '离海越远，权柄越弱' } },
+      { name: '深蓝法则', entries: { 权柄: '深海之下的寂静、压力与未知由我封存', 界限: '无法触及从未被水淹没的土地' } },
+    ],
+    kingdom: { 名称: '潮下王座', 描述: '一座沉在无光深渊里的珊瑚宫殿，每一扇窗都朝向不同的海流。' },
+  },
+  {
+    id: 'cycle', domain: '枯荣与轮回',
+    godHead: '枯荣与轮回之主',
+    laws: [
+      { name: '枯荣法则', entries: { 权柄: '草木的萌发、凋零与季节更替由我裁定', 界限: '不能强迫一颗种子在它不愿的季节发芽' } },
+      { name: '轮回法则', entries: { 权柄: '死者留下的痕迹与生者继承的记忆由我编织', 界限: '无法复活彻底消散的灵魂' } },
+    ],
+    kingdom: { 名称: '常青之环', 描述: '一座由活树与白骨交替生长的环形圣所，春夏秋冬在同一根枝条上轮转。' },
+  },
+  {
+    id: 'iron', domain: '铁血与誓约',
+    godHead: '铁血与誓约之主',
+    laws: [
+      { name: '战争法则', entries: { 权柄: '战场的士气、胜负的天平与停战的号角由我执掌', 界限: '无法替怯战者赢得胜利' } },
+      { name: '誓约法则', entries: { 权柄: '以我之名立下的誓约不可违背', 界限: '不受未说出口的承诺约束' } },
+    ],
+    kingdom: { 名称: '不落城塞', 描述: '一座没有城门的黑铁要塞，城墙由无数断剑熔铸，誓言刻在每一块砖上。' },
+  },
+  {
+    id: 'star', domain: '星辉与真理',
+    godHead: '星辉与真理之主',
+    laws: [
+      { name: '星辉法则', entries: { 权柄: '星辰的轨迹、夜空的光与迷途者的方向由我指引', 界限: '无法照亮被刻意隐藏的真相' } },
+      { name: '真知法则', entries: { 权柄: '一切被记录、被求证的知识向我敞开', 界限: '无法回答无人知晓的问题' } },
+    ],
+    kingdom: { 名称: '无尽书库', 描述: '一座悬在星海中的回廊，书架延伸到视界尽头，每本书都在低声复述自己的目录。' },
+  },
+  {
+    id: 'dream', domain: '月影与梦魇',
+    godHead: '月影与梦魇之主',
+    laws: [
+      { name: '梦境法则', entries: { 权柄: '众生的梦、梦中的规则与醒来的时刻由我裁断', 界限: '无法进入无梦者的意识' } },
+      { name: '月影法则', entries: { 权柄: '月光照不到的阴影里，距离与方向由我改写', 界限: '正午的烈日下权柄最弱' } },
+    ],
+    kingdom: { 名称: '长夜剧场', 描述: '一座只在月蚀之夜开演的露天剧场，观众席上坐满了尚未醒来的梦。' },
+  },
 ];
 
 const CUSTOM_START_GENDERS = ['男', '女', '雌性', '雄性', '扶他', '男娘', '假小子', '自定义'];
@@ -906,8 +975,9 @@ const BUILTIN_PROMPTS = [
       '1) talentLevel 必须是 平庸(basePoints 之和=20) / 普通(22) / 出众(25) / 卓越(28) / 天纵奇才(30) 之一；',
       '2) basePoints 力量/敏捷/体质/智力/精神 每项 0~6 整数，五项总和必须严格等于对应天赋点数；',
       '3) level 为 1~25 整数，attributePoints 五项非负整数之和必须严格等于 level - 1；',
-      '4) 种族、身份、startLocation（五层坐标）尽量参考原版基础设定表，若为自定义特色设定也可填写清晰合理的名字；',
-      '5) 仅输出一个合法 JSON 对象，字段如下：',
+      '4) 若 level = 25（第七层级），必须额外输出 "登神长阶": { "是否开启": true, "要素": {}, "权能": {}, "法则": { "法则名": { "词条名": "纯字符串" } }, "神位": "神位名", "神国": { "名称": "", "描述": "" } }；法则 1~2 条，神国可留空；且五维最终值（basePoints + 层级6 + attributePoints）每项不得超过 20；',
+      '5) 种族、身份、startLocation（五层坐标）尽量参考原版基础设定表，若为自定义特色设定也可填写清晰合理的名字；',
+      '6) 仅输出一个合法 JSON 对象，字段如下：',
       '{ "name": "主角名", "age": 18, "gender": "男|女|自定义", "race": "种族", "identity": "身份", "startLocation": "五层地理坐标", "level": 1, "talentLevel": "普通", "basePoints": { "力量": 5, "敏捷": 5, "体质": 4, "智力": 4, "精神": 4 }, "attributePoints": { "力量": 0, "敏捷": 0, "体质": 0, "智力": 0, "精神": 0 }, "money": 100, "reincarnationPoints": 1000, "destinyPoints": 0 }',
     ].join('\n'),
     user: [
@@ -1121,7 +1191,11 @@ function rollAttrsWithRules(rng, talent, raceBias, level, lockedAttrs) {
   const tier = tierOf(level);
   const tierBonus = tier.t - 1;
   const isCustomStartRule = !!(talent && talent.isCustomStart);
-  const cap = isCustomStartRule ? (6 + tierBonus + Math.max(0, (Number(level) || 1) - 1)) : (ATTRIBUTE_CAP[tier.t] || 20);
+  // 世界书硬顶 20（仅第七层级可达）：自定义开局前端允许 6+层级+等级点，会算出 36，这里统一收口。
+  const hardCap = typeof SEVENTH_TIER_HARD_CAP !== 'undefined' ? SEVENTH_TIER_HARD_CAP : 20;
+  const cap = isCustomStartRule
+    ? Math.min(hardCap, 6 + tierBonus + Math.max(0, (Number(level) || 1) - 1))
+    : (ATTRIBUTE_CAP[tier.t] || hardCap);
   const extra = Math.max(0, (Number(level) || 1) - 1);
   const bias = raceBias || {};
   const locked = lockedAttrs && typeof lockedAttrs === 'object' ? lockedAttrs : {};
@@ -1509,9 +1583,9 @@ function generateOpening(opts) {
   const race = pickRace(rng, opts.race);
   const region = pickRegion(rng, opts.region);
   const origin = pickOrigin(rng, opts.origin, region);
-  const talent = resolveTalentSpec(opts.talent || 'normal');
+  const talent = resolveTalentSpec(opts.talent || (opts.seventhTier ? 'cs_zhuoyue' : 'normal'));
   const hook = pickHook(rng, opts.hook, region);
-  const level = Math.max(1, Math.min(25, Number(opts.level) || 1));
+  const level = Math.max(1, Math.min(25, Number(opts.seventhTier ? SEVENTH_TIER_LV : opts.level) || 1));
   const tier = tierOf(level);
   const gender = opts.gender === 'male' || opts.gender === 'female'
     ? opts.gender
@@ -1575,12 +1649,20 @@ function generateOpening(opts) {
   };
 
   const customHeroName = opts.name != null ? String(opts.name).trim() : '';
-  const reincarnationPoints = opts.reincarnationPoints != null && Number.isFinite(Number(opts.reincarnationPoints))
+  let reincarnationPoints = opts.reincarnationPoints != null && Number.isFinite(Number(opts.reincarnationPoints))
     ? Number(opts.reincarnationPoints)
     : rollReincarnationPoints(rng);
+  if (opts.seventhTier) {
+    reincarnationPoints = Math.max(reincarnationPoints, (Number(talent.cost) || 0) + 1000);
+  }
   const destinyPoints = opts.destinyPoints != null && Number.isFinite(Number(opts.destinyPoints))
     ? Math.max(0, Number(opts.destinyPoints))
     : 0;
+  const ascensionInput = opts.登神长阶 || opts.stairway || (opts.seventhTier
+    ? buildSeventhTierAscension(opts.stage || 'new', Object.assign({}, opts, {
+      seed, name: customHeroName, raceName, identity: identities[0] || '',
+    }))
+    : undefined);
   const bundle = {
     id: 'open-' + Date.now().toString(36),
     seed,
@@ -1609,7 +1691,7 @@ function generateOpening(opts) {
       currency: currencyOf(region),
       identities, jobs, skills, equipment, backpack,
       assets: {},
-      登神长阶: normalizeAscension(opts.登神长阶 || opts.stairway, level),
+      登神长阶: normalizeAscension(ascensionInput, level),
       note: race.note,
     },
     relations,
@@ -1750,6 +1832,7 @@ function createBlankOpening(opts) {
     background: { name: '【自定义开局】', description: '' },
     warnings: [],
   };
+  if (opts.seventhTier) return forgeSeventhTierBundle(bundle, opts);
   return recalcHero(bundle);
 }
 
@@ -1858,6 +1941,284 @@ function normalizeAscension(raw, level) {
   return { 是否开启, 要素, 权能, 法则, 神位, 神国 };
 }
 
+/* ---------- 7c. 第七层级（Lv.25）一键合规 ---------- */
+const SEVENTH_TIER_CAP = typeof SEVENTH_TIER_HARD_CAP !== 'undefined' ? SEVENTH_TIER_HARD_CAP : 20;
+const SEVENTH_TIER_LV = typeof SEVENTH_TIER_LEVEL !== 'undefined' ? SEVENTH_TIER_LEVEL : 25;
+
+function pickSeventhTierTheme(input) {
+  const themes = typeof ASCENSION_THEMES !== 'undefined' ? ASCENSION_THEMES : [];
+  const q = input && typeof input === 'object' ? input : {};
+  if (q.themeData && typeof q.themeData === 'object') return q.themeData;
+  if (themes.length) {
+    if (q.theme != null) {
+      const hit = themes.find(t => t.id === q.theme || t.domain === q.theme || t.godHead === q.theme);
+      if (hit) return hit;
+      if (Number.isInteger(q.theme) && themes[q.theme]) return themes[q.theme];
+    }
+    const seed = `${q.seed || ''}|${q.name || ''}|${q.raceName || ''}|${q.identity || ''}`;
+    return themes[hashSeed(seed) % themes.length];
+  }
+  return {
+    godHead: '未名之神',
+    laws: [{ name: '未名法则', entries: { 权柄: '（待填写：这条法则统辖的领域与边界）' } }],
+    kingdom: { 名称: '未名神国', 描述: '（待填写：神国的边界、规则与环境）' },
+  };
+}
+
+/** 天赋基础点分配：每项 ≤6，总和严格等于天赋档（20/22/25/28/30），尽量均摊 */
+function seventhTierBaseAllocation(talent) {
+  const target = Math.max(0, Number(talent && (talent.points != null ? talent.points : talent.max)) || 20);
+  const base = {};
+  ATTR_KEYS.forEach(k => { base[k] = 0; });
+  for (let i = 0; i < target; i++) {
+    const open = ATTR_KEYS.filter(k => base[k] < 6);
+    if (!open.length) break;
+    const min = Math.min(...open.map(k => base[k]));
+    base[open.find(k => base[k] === min)] += 1;
+  }
+  return base;
+}
+
+/** Lv.25 五维：基础点 + 层级固定 6 + 24 点升级点，单项硬顶 20 */
+function seventhTierAttributeAllocation(talent, level) {
+  const lv = Math.max(1, Math.min(SEVENTH_TIER_LV, Number(level) || SEVENTH_TIER_LV));
+  const tierBonus = tierOf(lv).t - 1;
+  const base = seventhTierBaseAllocation(talent);
+  const attrs = {};
+  const alloc = {};
+  ATTR_KEYS.forEach(k => {
+    attrs[k] = base[k] + tierBonus;
+    alloc[k] = 0;
+  });
+  const extra = Math.max(0, lv - 1);
+  for (let i = 0; i < extra; i++) {
+    const open = ATTR_KEYS.filter(k => attrs[k] < SEVENTH_TIER_CAP);
+    if (!open.length) break;
+    const min = Math.min(...open.map(k => attrs[k]));
+    const k = open.find(item => attrs[item] === min);
+    attrs[k] += 1;
+    alloc[k] += 1;
+  }
+  return { base, alloc, attrs };
+}
+
+/** 生成严格 MVU Zod 的登神长阶：new=神位+1法则 / consolidated=神位+2法则 / kingdom=+神国 */
+function buildSeventhTierAscension(stage, opts) {
+  opts = opts || {};
+  const valid = (typeof SEVENTH_TIER_STAGE_META !== 'undefined' ? SEVENTH_TIER_STAGE_META : []).some(s => s.id === stage);
+  const stageId = valid ? String(stage) : 'new';
+  const theme = pickSeventhTierTheme(opts);
+  const lawCount = stageId === 'new' ? 1 : 2;
+  const 法则 = {};
+  const laws = Array.isArray(theme.laws) ? theme.laws : [];
+  laws.slice(0, lawCount).forEach((law, idx) => {
+    if (!law || !law.name) return;
+    const name = String((idx === 0 ? opts.lawName : opts.secondLawName) || law.name).trim();
+    if (!name) return;
+    法则[name] = Object.assign({}, law.entries || {});
+  });
+  if (!Object.keys(法则).length) {
+    法则['未名法则'] = { 权柄: '（待填写：这条法则统辖的领域与边界）' };
+  }
+  const 神位 = String(opts.godHead || opts.godPosition || theme.godHead || '未名之神')
+    .replace(/[༺༻]/g, '').trim() || '未名之神';
+  const 神国 = stageId === 'kingdom'
+    ? Object.assign(
+      { 名称: '未名神国', 描述: '（待填写：神国的边界、规则与环境）' },
+      theme.kingdom || {},
+      opts.kingdom || {}
+    )
+    : { 名称: '', 描述: '' };
+  return normalizeAscension({
+    是否开启: true,
+    要素: {},
+    权能: {},
+    法则,
+    神位,
+    神国,
+  }, opts.level || SEVENTH_TIER_LV);
+}
+
+/** 把任意开局改造成合规第七层级：Lv.25、五维单项 ≤20、天赋点守恒、登神长阶填好、转生点够用 */
+function forgeSeventhTierBundle(bundle, opts) {
+  opts = opts || {};
+  const b = (bundle && bundle.hero)
+    ? JSON.parse(JSON.stringify(bundle))
+    : createBlankOpening({ level: SEVENTH_TIER_LV, talent: opts.talent || 'cs_zhuoyue' });
+  const h = b.hero;
+  const level = SEVENTH_TIER_LV;
+
+  h.level = level;
+  h.tier = tierOf(level).t;
+  if (b.options) b.options.level = level;
+
+  const currentTalent = (h.talent && h.talent.isCustomStart)
+    ? h.talent
+    : (h.talentLevel ? resolveTalentSpec(h.talentLevel) : null);
+  const talent = opts.talent
+    ? resolveTalentSpec(opts.talent)
+    : ((currentTalent && currentTalent.isCustomStart) ? currentTalent : resolveTalentSpec('cs_zhuoyue'));
+  h.talent = talent;
+  h.talentLevel = talent.name;
+  h.customStartRule = true;
+  if (b.options) b.options.talent = talent.id;
+
+  const alloc = seventhTierAttributeAllocation(talent, level);
+  h.base = alloc.base;
+  h.alloc = alloc.alloc;
+  h.attrs = alloc.attrs;
+
+  const currentAsc = normalizeAscension(h.登神长阶, level);
+  const hasAscContent = !!currentAsc.神位
+    && Object.keys(currentAsc.法则 || {}).length > 0;
+  const keepAsc = opts.keepAscension !== undefined ? opts.keepAscension !== false : !opts.stage;
+  h.登神长阶 = (keepAsc && hasAscContent)
+    ? currentAsc
+    : buildSeventhTierAscension(opts.stage || 'new', Object.assign({}, opts, {
+      seed: b.seed,
+      name: h.name,
+      raceName: h.raceName,
+      identity: (h.identities && h.identities[0]) || '',
+    }));
+
+  if (opts.name != null && String(opts.name).trim()) h.name = String(opts.name).trim();
+  if (opts.money != null) h.money = Math.max(0, Number(opts.money) || 0);
+  if (opts.destinyPoints != null) h.destinyPoints = Math.max(0, Number(opts.destinyPoints) || 0);
+  if (opts.background && typeof opts.background === 'object') {
+    b.background = Object.assign({}, b.background, opts.background);
+  }
+
+  const itemCost = [h.equipment, h.skills, h.backpack, h.assets].reduce((sum, map) => {
+    if (!map || typeof map !== 'object') return sum;
+    Object.values(map).forEach(v => { if (v && Number.isFinite(Number(v.cost))) sum += Number(v.cost); });
+    return sum;
+  }, 0);
+  const partnerCost = Object.entries(b.relations || {}).reduce((sum, [name, npc]) => {
+    const saved = b._assembledCosts && b._assembledCosts.partner && b._assembledCosts.partner[name];
+    return sum + (Number(saved != null ? saved : (npc && npc.cost)) || 0);
+  }, 0);
+  const moneyCost = Math.ceil((Number(h.money) || 0) / 100);
+  const dpCost = Math.ceil((Number(h.destinyPoints) || 0) / 2);
+  const minRP = calcCustomStartCost(h) + itemCost + partnerCost + moneyCost + dpCost + 1000;
+  h.reincarnationPoints = Math.max(
+    Number(h.reincarnationPoints) || 0,
+    minRP,
+    Number(opts.reincarnationPoints) || 0
+  );
+
+  return recalcHero(b);
+}
+
+/** 对 Lv.25 的 stat_data 做最后一道收口：MAX 经验、生命层级、登神长阶开启 */
+function ensureSeventhTierStatData(statData) {
+  if (!statData || typeof statData !== 'object' || !statData.主角 || typeof statData.主角 !== 'object') return statData;
+  const lv = Number(statData.主角.等级) || 1;
+  statData.主角.登神长阶 = normalizeAscension(statData.主角.登神长阶, lv);
+  if (lv >= SEVENTH_TIER_LV) {
+    statData.主角.升级所需经验 = 'MAX';
+    if (!/第七层级/.test(String(statData.主角.生命层级 || ''))) {
+      statData.主角.生命层级 = '第七层级/神祇';
+    }
+  } else if (lv < SEVENTH_TIER_LV && statData.主角.升级所需经验 === 'MAX') {
+    statData.主角.升级所需经验 = 120;
+  }
+  return statData;
+}
+
+/** 只写登神长阶：保留世界/任务/新闻/关系等现有 stat_data，适合原版建角后补写 */
+async function injectAscensionOnly(rawAsc, opts) {
+  opts = opts || {};
+  const G = typeof window !== 'undefined' ? window : globalThis;
+  const hostWin = typeof getHostWindow === 'function' ? getHostWindow() : null;
+  const Mvu = G.Mvu || (hostWin && hostWin.Mvu) || null;
+  const TH = G.TavernHelper || (hostWin && hostWin.TavernHelper) || null;
+
+  const read = typeof getCurrentStatData === 'function'
+    ? getCurrentStatData(opts.messageId)
+    : { ok: false, reason: '当前环境不支持读取聊天状态栏变量' };
+  if (!read || !read.ok || !read.statData) {
+    return { ok: false, reason: (read && read.reason) || '当前聊天未读取到 stat_data' };
+  }
+
+  const stat = JSON.parse(JSON.stringify(read.statData));
+  const currentLevel = Number(stat.主角 && stat.主角.等级) || 0;
+  const level = Number(opts.level) || currentLevel || SEVENTH_TIER_LV;
+  if (!currentLevel && !opts.ensureLevel) {
+    return { ok: false, reason: '当前聊天没有主角数据；请先用原版踏上旅程建角，或改用整表注入' };
+  }
+  if (opts.requireLevel && currentLevel && currentLevel !== level) {
+    return { ok: false, reason: `当前聊天主角为 Lv.${currentLevel}，不是 Lv.${level}；已取消写入` };
+  }
+
+  const asc = normalizeAscension(rawAsc, level);
+  if (!stat.主角 || typeof stat.主角 !== 'object') stat.主角 = {};
+  stat.主角.登神长阶 = asc;
+  if (opts.ensureLevel) {
+    stat.主角.等级 = level;
+    stat.主角.生命层级 = `第${cnNum(tierOf(level).t)}层级/${tierOf(level).name}`;
+    stat.主角.升级所需经验 = level >= SEVENTH_TIER_LV ? 'MAX' : 120;
+  }
+  ensureSeventhTierStatData(stat);
+
+  let target = opts.target || null;
+  if (!target) {
+    const chat = typeof chatMessages === 'function' ? chatMessages() : [];
+    if (read.source === 'chatMetadata' || !chat.length) {
+      target = { type: 'chat' };
+    } else if (typeof read.messageId === 'number' && read.messageId >= 0) {
+      target = { type: 'message', message_id: read.messageId };
+    } else {
+      target = { type: 'message', message_id: 'latest' };
+    }
+  }
+
+  if (Mvu && typeof Mvu.getMvuData === 'function' && typeof Mvu.replaceMvuData === 'function') {
+    try {
+      const data = Mvu.getMvuData(target) || {};
+      data.stat_data = stat;
+      await Mvu.replaceMvuData(data, target);
+      if (typeof refreshLatestMessage === 'function') refreshLatestMessage();
+      return { ok: true, via: 'Mvu.replaceMvuData', target, level, asc };
+    } catch (e) {
+      return { ok: false, reason: 'MVU 写入失败：' + (e && e.message ? e.message : String(e)) };
+    }
+  }
+
+  if (TH && typeof TH.getVariables === 'function' && typeof TH.replaceVariables === 'function') {
+    try {
+      const vars = TH.getVariables(target) || {};
+      vars.stat_data = stat;
+      TH.replaceVariables(vars, target);
+      if (typeof refreshLatestMessage === 'function') refreshLatestMessage();
+      return { ok: true, via: 'TavernHelper.replaceVariables', target, level, asc };
+    } catch (e) {
+      return { ok: false, reason: '酒馆助手写入失败：' + (e && e.message ? e.message : String(e)) };
+    }
+  }
+
+  return { ok: false, reason: '当前聊天没有可写的 MVU / 酒馆助手变量接口' };
+}
+
+/** 审核当前开局是否达到合规第七层级，给 UI 做提示 */
+function auditSeventhTier(bundle) {
+  const h = bundle && bundle.hero;
+  if (!h) return { ok: false, issues: ['没有开局数据'], asc: normalizeAscension(null, 1) };
+  const issues = [];
+  const lv = Number(h.level) || 1;
+  if (lv !== SEVENTH_TIER_LV) issues.push(`等级 Lv.${lv}，不是 Lv.25`);
+  ATTR_KEYS.forEach(k => {
+    const v = Number(h.attrs && h.attrs[k]) || 0;
+    if (v > SEVENTH_TIER_CAP) issues.push(`${k} ${v} 超过硬顶 ${SEVENTH_TIER_CAP}`);
+  });
+  const asc = normalizeAscension(h.登神长阶, lv);
+  if (!asc.是否开启) issues.push('登神长阶未开启');
+  if (!asc.神位) issues.push('缺少神位');
+  const lawCount = Object.keys(asc.法则 || {}).length;
+  if (!lawCount) issues.push('缺少法则');
+  if (lawCount > 2 && !(asc.神国 && asc.神国.名称)) issues.push('没有神国时法则上限为 2 条');
+  return { ok: issues.length === 0, issues, asc };
+}
+
 function ascensionToCustomStartStairway(raw, level) {
   const norm = normalizeAscension(raw, level);
   const godDomain = norm.神国.名称 && norm.神国.描述
@@ -1888,7 +2249,7 @@ function sanitizeStatDataAscension(statData) {
       }
     });
   }
-  return statData;
+  return ensureSeventhTierStatData(statData);
 }
 
 /* ---------- 8. stat_data ---------- */
@@ -1905,8 +2266,8 @@ function buildStatData(bundle) {
     生命层级: `第${cnNum(h.tier)}层级/${tierOf(h.level).name}`,
     等级: h.level,
     累计经验值: 0,
-    升级所需经验: 120,
-    属性点: 0,
+    升级所需经验: h.level >= 25 ? 'MAX' : 120,
+    属性点: h.customStartRule ? Math.max(0, (Number(h.level) || 1) - 1 - sumAttr(h.alloc || {})) : 0,
     属性: Object.assign({}, h.attrs),
     生命值: resourceBlock(h.hp, h.hp),
     法力值: resourceBlock(h.mp, h.mp),
@@ -1926,7 +2287,7 @@ function buildStatData(bundle) {
       登神长阶: normalizeAscension(npc.登神长阶, npc.等级),
     });
   });
-  return {
+  return ensureSeventhTierStatData({
     事件: { 开启: false, 结束: false, 标题: '', 阶段: '', 已完成事件: [] },
     世界: { 时间: bundle.world.时间, 地点: bundle.world.地点 },
     任务列表: bundle.missions,
@@ -1934,7 +2295,7 @@ function buildStatData(bundle) {
     命运点数: Number(h.destinyPoints) || 0,
     关系列表: relationsOut,
     新闻: bundle.news,
-  };
+  });
 }
 
 /* ---------- 9. YAML ---------- */
@@ -2109,7 +2470,8 @@ function validateBundle(b) {
   const attrs = h.attrs;
   const tier = tierOf(h.level);
   const isCustomOrHigh = !!(b.fromPreset || h.customStartRule || h.level > 4);
-  const csCap = 6 + (tier.t - 1) + Math.max(0, h.level - 1);
+  const hardCap = typeof SEVENTH_TIER_HARD_CAP !== 'undefined' ? SEVENTH_TIER_HARD_CAP : 20;
+  const csCap = Math.min(hardCap, 6 + (tier.t - 1) + Math.max(0, h.level - 1));
   ATTR_KEYS.forEach(k => {
     if (!Number.isInteger(attrs[k])) issues.push(`属性 ${k} 非整数`);
     if (attrs[k] < 0) issues.push(`属性 ${k} 为负`);
@@ -2165,6 +2527,19 @@ function validateBundle(b) {
   });
   if (h.level >= 13 && (!h.登神长阶 || !h.登神长阶.是否开启)) {
     issues.push(`Lv.${h.level} 处于第${tier.t}层级，登神长阶.是否开启 应为 true`);
+  }
+  if (h.level >= SEVENTH_TIER_LV) {
+    const asc = normalizeAscension(h.登神长阶, h.level);
+    if (!asc.神位) issues.push('Lv.25 第七层级缺少「神位」');
+    if (!Object.keys(asc.法则 || {}).length) issues.push('Lv.25 第七层级至少需要执掌 1 条「法则」');
+    if (Object.keys(asc.法则 || {}).length > 2 && !(asc.神国 && asc.神国.名称)) {
+      issues.push('没有神国时法则上限为 2 条');
+    }
+    ATTR_KEYS.forEach(k => {
+      if ((Number(h.attrs[k]) || 0) > SEVENTH_TIER_CAP) {
+        issues.push(`Lv.25 属性 ${k}=${h.attrs[k]} 超过世界书硬顶 ${SEVENTH_TIER_CAP}`);
+      }
+    });
   }
   if (h.登神长阶 && typeof h.登神长阶 === 'object') {
     ['要素', '权能', '法则'].forEach(slot => {
@@ -3765,6 +4140,26 @@ function normalizeCharacterProfileFromAI(rawInput, opts) {
     apSum--;
   }
 
+  // 第七层级硬顶 20：AI 可能把 24 点全堆一项，超出部分退回并尽量补给其它属性
+  const tierBonus = (typeof tierOf === 'function' ? tierOf(level).t : Math.ceil(level / 4)) - 1;
+  const hardCap = typeof SEVENTH_TIER_HARD_CAP !== 'undefined' ? SEVENTH_TIER_HARD_CAP : 20;
+  const finalAttrs = {};
+  keys.forEach(k => { finalAttrs[k] = basePoints[k] + tierBonus + attributePoints[k]; });
+  let capGuard = 0;
+  while (capGuard++ < 300) {
+    const over = keys.filter(k => finalAttrs[k] > hardCap);
+    if (!over.length) break;
+    const k = over[0];
+    attributePoints[k] -= 1;
+    finalAttrs[k] -= 1;
+    const room = keys.filter(x => x !== k && finalAttrs[x] < hardCap);
+    if (room.length) {
+      const target = room.slice().sort((a, b) => finalAttrs[a] - finalAttrs[b])[0];
+      attributePoints[target] += 1;
+      finalAttrs[target] += 1;
+    }
+  }
+
   const rawGender = String(src.gender || '男').trim() || '男';
   const rawRace = String(src.race || '人类').trim() || '人类';
   const rawIdentity = Array.isArray(src.identity) ? src.identity.join('、') : String(src.identity || '平民').trim();
@@ -3789,8 +4184,26 @@ function normalizeCharacterProfileFromAI(rawInput, opts) {
     reincarnationPoints: Number.isFinite(Number(src.reincarnationPoints)) ? Math.max(0, Math.round(Number(src.reincarnationPoints))) : 1000,
     destinyPoints: Number.isFinite(Number(src.destinyPoints)) ? Math.max(0, Math.round(Number(src.destinyPoints))) : 0,
   };
-  if (src.登神长阶 && typeof normalizeAscension === 'function') {
+  const specCost = Number(csSpec.cost) || 0;
+  if (specCost > 0) out.reincarnationPoints = Math.max(out.reincarnationPoints, specCost + 1000);
+
+  if (level >= 25 && typeof buildSeventhTierAscension === 'function') {
+    const rawAsc = src.登神长阶 || src.stairway;
+    const norm = typeof normalizeAscension === 'function' ? normalizeAscension(rawAsc, level) : null;
+    const hasContent = !!(norm && norm.神位 && Object.keys(norm.法则 || {}).length);
+    out.登神长阶 = hasContent
+      ? norm
+      : buildSeventhTierAscension('new', {
+        seed: out.name,
+        name: out.name,
+        raceName: rawRace,
+        identity: rawIdentity,
+      });
+  } else if (src.登神长阶 && typeof normalizeAscension === 'function') {
     out.登神长阶 = normalizeAscension(src.登神长阶, level);
+  }
+  if (out.登神长阶 && typeof ascensionToCustomStartStairway === 'function') {
+    out.stairway = ascensionToCustomStartStairway(out.登神长阶, level);
   }
   return out;
 }
@@ -3845,6 +4258,22 @@ async function generateFullOpeningWithAI(idea, opts) {
       parsed.background = Object.assign({ name: parsed.name || '【自定义开局】' }, parsed.background || {}, { description: String(parsed.openingText) });
     }
     let preset = typeof normalizeStartPreset === 'function' ? normalizeStartPreset(parsed) : parsed;
+    if (preset && preset.character && Number(preset.character.level) >= 25 && typeof buildSeventhTierAscension === 'function') {
+      const rawAsc = preset.character.登神长阶 || preset.character.stairway;
+      const norm = typeof normalizeAscension === 'function' ? normalizeAscension(rawAsc, 25) : null;
+      const hasContent = !!(norm && norm.神位 && Object.keys(norm.法则 || {}).length);
+      if (!hasContent) {
+        preset.character.登神长阶 = buildSeventhTierAscension('new', {
+          seed: preset.name,
+          name: preset.character.name,
+          raceName: preset.character.race,
+          identity: preset.character.identity,
+        });
+        if (typeof ascensionToCustomStartStairway === 'function') {
+          preset.character.stairway = ascensionToCustomStartStairway(preset.character.登神长阶, 25);
+        }
+      }
+    }
     let librarySave = { ok: true, savedToStorage: false, savedCount: 0, skippedCount: 0, totalProducts: 0, byKind: {}, preset };
     if (typeof saveGeneratedOpeningProductsToLibrary === 'function') {
       librarySave = await saveGeneratedOpeningProductsToLibrary(preset, {
@@ -3856,10 +4285,18 @@ async function generateFullOpeningWithAI(idea, opts) {
     const bundle = typeof startPresetToBundle === 'function'
       ? startPresetToBundle(preset)
       : null;
+    let finalBundle = bundle;
+    // AI 若生成 Lv.25，统一收口成合规第七层级：硬顶 20、24 升级点、登神长阶齐全
+    if (bundle && bundle.hero && Number(bundle.hero.level) >= 25 && typeof forgeSeventhTierBundle === 'function') {
+      finalBundle = forgeSeventhTierBundle(bundle, { keepAscension: true });
+      if (typeof bundleToStartPreset === 'function') {
+        preset = bundleToStartPreset(finalBundle, { name: preset.name });
+      }
+    }
     return {
       ok: true,
       preset,
-      bundle,
+      bundle: finalBundle,
       librarySave,
       learnedSummary: (refInfo && refInfo.labels) || [],
       raw: out,
@@ -6475,6 +6912,12 @@ class FoeAiStudioModal {
           `基础五维：${ATTR_KEYS.map(k => k + ch.basePoints[k]).join(' / ')}（总 ${ATTR_KEYS.reduce((s, k) => s + ch.basePoints[k], 0)}）`,
           `金钱：${ch.money} · 转生点：${ch.reincarnationPoints} · 命定点数：${ch.destinyPoints}`,
         ];
+        if (Number(ch.level) >= 25 && ch.登神长阶 && typeof normalizeAscension === 'function') {
+          const asc = normalizeAscension(ch.登神长阶, 25);
+          if (asc.神位 || Object.keys(asc.法则 || {}).length) {
+            lines.push(`登神长阶：${asc.神位 || '未命名'} · ${Object.keys(asc.法则 || {}).length} 条法则${asc.神国 && asc.神国.名称 ? ' · 神国「' + asc.神国.名称 + '」' : ''}`);
+          }
+        }
         const actRow = foeEl(doc, 'div', 'foe-ai-row');
         actRow.append(
           foeBtn(doc, '⚡ 仅应用主角设定（保留已选条目）', () => this.enh.attempt(() => {
@@ -6722,7 +7165,8 @@ class FoeAiStudioModal {
     footer.append(
       foeBtn(doc, '打开完整生成器工作台', () => {
         this.dlg.close();
-        if (typeof openPanel === 'function') openPanel('api');
+        if (typeof openSettings === 'function') openSettings('api');
+        else if (typeof openPanel === 'function') openPanel('lore');
       }),
       foeBtn(doc, '关闭', () => this.dlg.close())
     );
@@ -6861,7 +7305,7 @@ const FOE_STYLE_TEXT = `
 .foe-bg-ai-head label { margin-bottom:0; }
 @media (max-width:768px) {
   .header-controls .control-buttons { flex-wrap:wrap; gap:6px; }
-  .foe-template-button, .foe-forge-button, .foe-ai-button { min-height:38px; padding:6px 10px; font-size:.85rem; }
+  .foe-template-button, .foe-forge-button, .foe-ai-button, .foe-seventh-button { min-height:38px; padding:6px 10px; font-size:.85rem; }
   .foe-overlay { padding:8px; }
   .foe-dialog { max-height:95vh; width:96vw; }
   .foe-dialog-body, .foe-dialog-header, .foe-dialog-footer { padding:12px 14px; }
@@ -6979,6 +7423,7 @@ class FatedOpeningEnhancer {
     this.alive = false;
     this.observer.disconnect();
     this.disposers.forEach(fn => { try { fn(); } catch (e) { /* ignore */ } });
+    this.disarmSeventhTier();
     if (this.aiStudio) this.aiStudio.destroy();
     this.manager.destroy();
     this.dialogs.destroy();
@@ -6993,6 +7438,213 @@ class FatedOpeningEnhancer {
 
   openAiStudio(tab, target) {
     if (this.aiStudio) this.aiStudio.open(tab, target);
+  }
+
+  /* ---------- 第七层级：在原版界面一键生成 Lv.25 + 待命补写登神长阶 ---------- */
+  generateSeventhTierInCustomStart(opts) {
+    opts = opts || {};
+    const ch = this.character && this.character.character;
+    if (!ch) return { ok: false, reason: '未读取到自定义开局角色数据' };
+    if (typeof seventhTierAttributeAllocation !== 'function') {
+      return { ok: false, reason: '当前版本不支持第七层级一键生成' };
+    }
+
+    const currentTalent = String(ch.talentLevel || '').trim();
+    const currentSpec = currentTalent ? resolveTalentSpec(currentTalent) : null;
+    const talentName = (currentSpec && currentSpec.isCustomStart) ? currentTalent : (opts.talent || 'cs_zhuoyue');
+    const talentSpec = resolveTalentSpec(talentName);
+    const alloc = seventhTierAttributeAllocation(talentSpec, 25);
+    const raceName = ch.race === '自定义' ? (ch.customRace || '人类') : (ch.race || '人类');
+    const identity = ch.identity === '自定义' ? (ch.customIdentity || '平民') : (ch.identity || '平民');
+
+    const payload = (opts.asc || opts.登神长阶)
+      || (typeof UI !== 'undefined' && UI.state && UI.state.bundle && UI.state.bundle.hero
+        ? UI.state.bundle.hero.登神长阶 : null);
+    const provided = normalizeAscension(payload, 25);
+    const hasContent = !!provided.神位 && Object.keys(provided.法则 || {}).length > 0;
+    const asc = hasContent
+      ? provided
+      : buildSeventhTierAscension('new', {
+        seed: ch.name,
+        name: ch.name,
+        raceName,
+        identity,
+      });
+
+    const baseCost = typeof calcCustomStartCost === 'function'
+      ? calcCustomStartCost({
+        raceName: ch.race === '自定义' ? '自定义' : raceName,
+        identities: [ch.identity === '自定义' ? '自定义' : identity],
+        talent: talentSpec,
+      })
+      : 0;
+    const selected = [
+      this.character.selectedEquipments,
+      this.character.selectedItems,
+      this.character.selectedAssets,
+      this.character.selectedSkills,
+      this.character.selectedPartners,
+    ];
+    const listCost = selected.reduce((sum, list) => sum + (Array.isArray(list) ? list.reduce((s, x) => s + (Number(x && x.cost) || 0), 0) : 0), 0);
+    const moneyCost = Math.ceil((Number(ch.money) || 0) / 100);
+    const dpCost = Math.ceil((Number(ch.destinyPoints) || 0) / 2);
+    const minRP = baseCost + listCost + moneyCost + dpCost + 1000;
+
+    const next = Object.assign({}, ch, {
+      level: 25,
+      talentLevel: talentSpec.name,
+      basePoints: alloc.base,
+      attributePoints: alloc.alloc,
+      reincarnationPoints: Math.max(Number(ch.reincarnationPoints) || 0, minRP),
+      登神长阶: asc,
+      stairway: typeof ascensionToCustomStartStairway === 'function'
+        ? ascensionToCustomStartStairway(asc, 25)
+        : ch.stairway,
+    });
+
+    try {
+      if (typeof writeCharStateSafely === 'function') writeCharStateSafely(ch, next);
+      else Object.assign(ch, next);
+    } catch (e) {
+      return { ok: false, reason: '写入自定义开局失败：' + (e && e.message ? e.message : String(e)) };
+    }
+    this.refresh();
+    this.armSeventhTierPostJourney({ asc, level: 25 }, { silent: true });
+    this.notice(`已生成 Lv.25 第七层级：${talentSpec.name} · 神位「${asc.神位}」；点「踏上旅程」后自动补写登神长阶`, 'success');
+    return { ok: true, asc, talent: talentSpec.name, minRP };
+  }
+  armSeventhTierPostJourney(input, opts) {
+    opts = opts || {};
+    const uiBundle = (typeof UI !== 'undefined' && UI.state && UI.state.bundle && UI.state.bundle.hero)
+      ? UI.state.bundle : null;
+    let payload = (input && (input.asc || input.登神长阶))
+      || (uiBundle && uiBundle.hero.登神长阶)
+      || null;
+    let level = Number((input && input.level) || opts.level || (uiBundle && uiBundle.hero.level) || 25) || 25;
+
+    // 面板没打开 / 走原版自己的预设列表时，回退到 start_presets 里最近一份 Lv.25 预设
+    if (!payload && typeof listStartPresets === 'function') {
+      try {
+        const res = listStartPresets();
+        const candidates = (res.presets || []).filter(p =>
+          p && p.character && Number(p.character.level) >= 25
+          && (p.character.登神长阶 || p.character.stairway)
+        );
+        const hit = candidates.find(p => p.name === res.lastUsedPreset)
+          || candidates.slice().sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0))[0];
+        if (hit) {
+          payload = hit.character.登神长阶 || hit.character.stairway;
+          level = Number(hit.character.level) || level;
+        }
+      } catch (e) { /* ignore */ }
+    }
+    if (typeof normalizeAscension !== 'function') return { ok: false, reason: '当前版本不支持登神长阶规范化' };
+    const asc = normalizeAscension(payload, level);
+    const hasContent = !!asc.神位 && Object.keys(asc.法则 || {}).length > 0;
+    if (!hasContent) {
+      return { ok: false, reason: '登神长阶不完整：至少需要「神位 + 1 条法则」。先在生成器点「一键第七层级」或补好再试。' };
+    }
+
+    this.disarmSeventhTier();
+    let baselineStatKey = '';
+    try {
+      const baseRead = typeof getCurrentStatData === 'function' ? getCurrentStatData() : null;
+      if (baseRead && baseRead.ok && baseRead.statData) baselineStatKey = JSON.stringify(baseRead.statData);
+    } catch (e) { /* ignore */ }
+    const pending = {
+      asc,
+      level,
+      expiresAt: Date.now() + 5 * 60 * 1000,
+      checking: false,
+      timer: null,
+      // 原版 executeJourney 会先 ia() 写 stat_data，再追加 user 消息；
+      // 所以既认「新消息」，也认「状态栏内容发生变化」，避免漏掉写在自定义开局楼层的变量。
+      baselineChatLength: typeof chatMessages === 'function' ? chatMessages().length : 0,
+      baselineStatKey,
+    };
+    this.seventhPending = pending;
+
+    const stop = (note, type) => {
+      if (this.seventhPending !== pending) return;
+      this.disarmSeventhTier();
+      if (note) this.notice(note, type || 'info');
+    };
+
+    const check = () => {
+      if (!this.alive || this.seventhPending !== pending) {
+        this.disarmSeventhTier();
+        return;
+      }
+      if (Date.now() > pending.expiresAt) {
+        stop('第七层级自动补写已超时（5 分钟）；可稍后点「只注入登神长阶」。', 'warning');
+        return;
+      }
+      if (pending.checking) return;
+      let chatLen = 0;
+      try {
+        chatLen = typeof chatMessages === 'function' ? chatMessages().length : 0;
+      } catch (e) {
+        chatLen = 0;
+      }
+      if (chatLen <= pending.baselineChatLength) return;
+      let cur = null;
+      try {
+        cur = typeof getCurrentStatData === 'function' ? getCurrentStatData() : null;
+      } catch (e) {
+        cur = null;
+      }
+      if (!cur || !cur.ok || !cur.statData || !cur.statData.主角) return;
+      let curKey = '';
+      try { curKey = JSON.stringify(cur.statData); } catch (e) { curKey = ''; }
+      const grew = chatLen > pending.baselineChatLength;
+      const changed = curKey && curKey !== pending.baselineStatKey;
+      if (!grew && !changed) return;
+      const lv = Number(cur.statData.主角.等级) || 0;
+      if (lv !== pending.level) return;
+      const existing = normalizeAscension(cur.statData.主角.登神长阶, lv);
+      const already = !!existing.神位
+        || Object.keys(existing.法则 || {}).length > 0
+        || !!(existing.神国 && existing.神国.名称);
+      if (already) {
+        stop('检测到已有登神长阶，未覆盖。', 'info');
+        return;
+      }
+      pending.checking = true;
+      Promise.resolve()
+        .then(() => injectAscensionOnly(pending.asc, { level: pending.level }))
+        .then(r => {
+          pending.checking = false;
+          if (r && r.ok) {
+            stop(`已补写第七层级登神长阶：神位「${r.asc.神位}」· ${Object.keys(r.asc.法则).length} 条法则`, 'success');
+          }
+        })
+        .catch(() => { pending.checking = false; });
+    };
+
+    pending.timer = this.win.setInterval(check, 1600);
+    this.seventhClickHandler = () => {
+      this.win.setTimeout(check, 700);
+      this.win.setTimeout(check, 1800);
+      this.win.setTimeout(check, 3600);
+    };
+    this.doc.addEventListener('click', this.seventhClickHandler, true);
+    this.win.setTimeout(check, 300);
+    if (!(opts && opts.silent)) {
+      this.notice('已待命：原版点「踏上旅程」生成 Lv.25 主角后，会自动只补写登神长阶（5 分钟内）。', 'success');
+    }
+    return { ok: true, message: `已待命：踏上旅程后自动补写「${asc.神位}」的登神长阶` };
+  }
+
+  disarmSeventhTier() {
+    const pending = this.seventhPending;
+    this.seventhPending = null;
+    if (pending && pending.timer) {
+      try { this.win.clearInterval(pending.timer); } catch (e) { /* ignore */ }
+    }
+    if (this.seventhClickHandler) {
+      try { this.doc.removeEventListener('click', this.seventhClickHandler, true); } catch (e) { /* ignore */ }
+      this.seventhClickHandler = null;
+    }
   }
 
   fillFormFromPayload(kind, payload) {
@@ -7144,6 +7796,17 @@ class FatedOpeningEnhancer {
         const anchor = headerBtns.querySelector('.foe-template-button') || sample;
         if (anchor) anchor.after(this.ownedNode(foeCopyVueLook(forgeBtn, sample)));
         else headerBtns.append(this.ownedNode(forgeBtn));
+      }
+      if (!headerBtns.querySelector('.foe-seventh-button')) {
+        const seventhBtn = foeBtn(this.doc, '', () => {
+          const r = this.generateSeventhTierInCustomStart();
+          if (!r.ok) this.notice(r.reason, 'warning');
+        }, 'foe-seventh-button');
+        seventhBtn.append(foeIcon(this.doc, 'fa-crown'), foeEl(this.doc, 'span', 'button-text', '七阶'));
+        seventhBtn.title = '一键把当前自定义开局设为 Lv.25 合规第七层级（硬顶20），并在踏上旅程后自动补写登神长阶';
+        const anchor = headerBtns.querySelector('.foe-forge-button') || sample;
+        if (anchor) anchor.after(this.ownedNode(foeCopyVueLook(seventhBtn, sample)));
+        else headerBtns.append(this.ownedNode(seventhBtn));
       }
     }
 
@@ -9428,6 +10091,7 @@ function startPresetToBundle(rawPreset, opts) {
       origin: { id: 'custom', name: identityStr, 钱: [0, 99999999] },
       talent,
       talentLevel: c.talentLevel || talent.name,
+      customStartRule: true,
       level,
       tier: tier.t,
       attrs,
@@ -9573,6 +10237,32 @@ function bundleToStartPreset(bundle, opts) {
   }));
 }
 
+/** 生成一份原版格式的合规第七层级预设（Lv.25 + 硬顶20 + 登神长阶），可直接回填/保存 */
+function createSeventhTierStartPreset(opts) {
+  opts = opts || {};
+  const templ = (typeof SEVENTH_TIER_LV !== 'undefined') ? SEVENTH_TIER_LV : 25;
+  const base = (opts.bundle && opts.bundle.hero)
+    ? cloneJson(opts.bundle)
+    : createBlankOpening({ level: templ, talent: opts.talent || 'cs_zhuoyue', seventhTier: false });
+  const bundle = typeof forgeSeventhTierBundle === 'function'
+    ? forgeSeventhTierBundle(base, Object.assign({}, opts, {
+      talent: opts.talent || ((base.hero.talent && base.hero.talent.isCustomStart) ? base.hero.talent.id : 'cs_zhuoyue'),
+    }))
+    : base;
+  const godHead = (bundle.hero && bundle.hero.登神长阶 && bundle.hero.登神长阶.神位) || '新晋神明';
+  const preset = bundleToStartPreset(bundle, {
+    name: opts.name || ('第七层级 · ' + godHead),
+  });
+  return { ok: true, bundle, preset };
+}
+
+async function saveSeventhTierStartPreset(opts) {
+  const r = createSeventhTierStartPreset(opts);
+  if (typeof saveStartPreset !== 'function') return Object.assign(r, { saved: { ok: false, reason: '当前版本不支持保存预设' } });
+  const saved = await saveStartPreset(r.preset, { name: opts && opts.name });
+  return Object.assign(r, { saved });
+}
+
 /* ---------- 与 custom_start iframe 实时双向同步 ---------- */
 function getCustomStartStatus() {
   const rt = typeof getZaowuRuntimeStatus === 'function' ? getZaowuRuntimeStatus() : { active: false, iframeCount: 0 };
@@ -9659,7 +10349,19 @@ function applyCharacterOnlyToCustomStart(charInput, opts) {
   const normalized = normalizeStartPreset({ character: charInput && charInput.character ? charInput.character : charInput });
   writeCharStateSafely(store.character, normalized.character);
   if (enh && typeof enh.refresh === 'function') enh.refresh();
-  return { ok: true, character: cloneJson(store.character) };
+  let armedSeventhTier = false;
+  if (enh && typeof enh.armSeventhTierPostJourney === 'function' && Number(normalized.character.level) >= 25) {
+    const asc = normalized.character.登神长阶 || normalized.character.stairway;
+    if (asc) {
+      const norm = typeof normalizeAscension === 'function' ? normalizeAscension(asc, 25) : null;
+      const hasContent = !!(norm && norm.神位 && Object.keys(norm.法则 || {}).length);
+      if (hasContent) {
+        const arm = enh.armSeventhTierPostJourney({ asc: norm, level: 25 }, { silent: true });
+        armedSeventhTier = !!(arm && arm.ok);
+      }
+    }
+  }
+  return { ok: true, character: cloneJson(store.character), armedSeventhTier };
 }
 
 function buildCustomStartContextSummary(opts) {
@@ -9755,7 +10457,24 @@ function applyToCustomStart(presetOrBundle, opts) {
     }
   }
   enh.refresh();
-  return { ok: true, preset };
+
+  // 若这是一份 Lv.25 第七层级，且带登神长阶，则给原版「踏上旅程」挂上自动补写：
+  // 原版 ia() 固定写空登神长阶，等它写完后我们只合并登神长阶，不动其它变量。
+  let armedSeventhTier = false;
+  if (typeof enh.armSeventhTierPostJourney === 'function') {
+    const ch = (preset && preset.character) || {};
+    const lv = Number(ch.level) || 0;
+    const asc = ch.登神长阶 || ch.stairway || preset.stairway || preset.登神长阶;
+    if (lv >= 25 && asc) {
+      const norm = typeof normalizeAscension === 'function' ? normalizeAscension(asc, lv) : null;
+      const hasContent = !!(norm && norm.神位 && Object.keys(norm.法则 || {}).length);
+      if (hasContent) {
+        const arm = enh.armSeventhTierPostJourney({ asc: norm, level: lv }, { silent: true });
+        armedSeventhTier = !!(arm && arm.ok);
+      }
+    }
+  }
+  return { ok: true, preset, armedSeventhTier };
 }
 
 async function openCustomStartMessage() {
@@ -9932,6 +10651,8 @@ const UI = {
     promptId: 'opening_full',
     aiForged: null,
     busy: false,
+    settingsSub: 'api',
+    returnTab: 'edit',
   },
   confirmTimers: new Map(),
   els: {},
@@ -9940,6 +10661,253 @@ const UI = {
 const esc = s => String(s == null ? '' : s)
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   .replace(/"/g, '&quot;');
+
+/* =============================================================
+ * 界面配色：只覆盖本扩展面板的 CSS 变量，不碰酒馆整体主题
+ * mode=auto 时完全跟随酒馆；dark/light 使用自带羊皮纸色板
+ * accent/bg/ink 为空 = 跟随当前模式
+ * ============================================================= */
+const UI_THEME_KEY = 'destiny-opening:ui-theme';
+const UI_THEME_MODES = {
+  auto: null,
+  dark: { bg: '#17161a', ink: '#e6e0d4', dim: '#a89f8f', line: '#3a3742' },
+  light: { bg: '#f4eee2', ink: '#2b2620', dim: '#756b5c', line: '#d6cab6' },
+};
+const UI_ACCENT_PRESETS = [
+  { name: '命定金', color: '#c9a227' },
+  { name: '秘紫', color: '#8f6bd8' },
+  { name: '青霜', color: '#3fb8a6' },
+  { name: '绯焰', color: '#d0705f' },
+  { name: '深海', color: '#5b8fd6' },
+  { name: '苔绿', color: '#6fae7a' },
+];
+const DEFAULT_UI_THEME = { mode: 'auto', accent: '', bg: '', ink: '' };
+let uiTheme = Object.assign({}, DEFAULT_UI_THEME);
+let themeDraft = null; // 设置页里的未保存预览
+
+function uiHexToRgb(hex) {
+  const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(hex || '').trim());
+  if (!m) return null;
+  let h = m[1];
+  if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+  return { r: parseInt(h.slice(0, 2), 16), g: parseInt(h.slice(2, 4), 16), b: parseInt(h.slice(4, 6), 16) };
+}
+function uiRgbToHex(r, g, b) {
+  const f = n => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
+  return '#' + f(r) + f(g) + f(b);
+}
+function uiMixHex(hex, targetHex, ratio) {
+  const a = uiHexToRgb(hex);
+  const b = uiHexToRgb(targetHex);
+  if (!a || !b) return hex;
+  const t = Math.max(0, Math.min(1, Number(ratio) || 0));
+  return uiRgbToHex(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t);
+}
+function uiShadeHex(hex, amount) {
+  const n = Number(amount) || 0;
+  return n >= 0 ? uiMixHex(hex, '#ffffff', n) : uiMixHex(hex, '#000000', -n);
+}
+function uiHexToRgba(hex, alpha) {
+  const c = uiHexToRgb(hex);
+  if (!c) return '';
+  return `rgba(${c.r}, ${c.g}, ${c.b}, ${alpha})`;
+}
+function uiColorLuminance(color) {
+  const hex = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(color || '').trim());
+  const rgb = hex ? uiHexToRgb(hex[0]) : null;
+  if (!rgb) {
+    if (typeof parseCssColorLuminance === 'function') return parseCssColorLuminance(color);
+    return null;
+  }
+  const lin = v => {
+    const x = v / 255;
+    return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * lin(rgb.r) + 0.7152 * lin(rgb.g) + 0.0722 * lin(rgb.b);
+}
+function normalizeUiHex(v) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(v || '').trim());
+  return m ? '#' + m[1].toLowerCase() : '';
+}
+function uiColorToHex(v) {
+  const hex = normalizeUiHex(v);
+  if (hex) return hex;
+  const m = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/i.exec(String(v || '').trim());
+  return m ? uiRgbToHex(Number(m[1]), Number(m[2]), Number(m[3])) : '';
+}
+function effectiveUiTheme() {
+  return themeDraft || uiTheme;
+}
+function loadUITheme() {
+  const raw = storageGet(UI_THEME_KEY);
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') uiTheme = Object.assign({}, DEFAULT_UI_THEME, parsed);
+    } catch (e) { /* 损坏的旧配置忽略 */ }
+  }
+  if (!(uiTheme.mode in UI_THEME_MODES)) uiTheme.mode = 'auto';
+  uiTheme.accent = normalizeUiHex(uiTheme.accent);
+  uiTheme.bg = normalizeUiHex(uiTheme.bg);
+  uiTheme.ink = normalizeUiHex(uiTheme.ink);
+  return uiTheme;
+}
+function saveUITheme(patch) {
+  uiTheme = Object.assign({}, DEFAULT_UI_THEME, effectiveUiTheme(), patch || {});
+  storageSet(UI_THEME_KEY, JSON.stringify(uiTheme));
+  themeDraft = null;
+  applyUITheme();
+  return uiTheme;
+}
+function resetUITheme() {
+  uiTheme = Object.assign({}, DEFAULT_UI_THEME);
+  themeDraft = null;
+  storageSet(UI_THEME_KEY, JSON.stringify(uiTheme));
+  applyUITheme();
+  return uiTheme;
+}
+function detectPanelLightMode(el, customBg) {
+  if (customBg) {
+    const lum = uiColorLuminance(customBg);
+    if (lum !== null) return lum > 0.55;
+  }
+  const panel = el && el.querySelector ? el.querySelector('.do-panel') : null;
+  if (panel && typeof getComputedStyle === 'function') {
+    try {
+      const lum = parseCssColorLuminance(getComputedStyle(panel).backgroundColor);
+      if (lum !== null) return lum > 0.55;
+    } catch (e) { /* ignore */ }
+  }
+  const doc = el && el.ownerDocument;
+  if (doc) {
+    const attr = (doc.documentElement && (doc.documentElement.getAttribute('data-theme-mode') || doc.documentElement.getAttribute('data-theme'))) || '';
+    if (/light/i.test(attr)) return true;
+    if (/dark/i.test(attr)) return false;
+    if (doc.body && /light/i.test(doc.body.className || '')) return true;
+  }
+  return false;
+}
+function applyUITheme() {
+  const el = UI.root;
+  if (!el || !el.style) return;
+  const theme = effectiveUiTheme();
+  const preset = UI_THEME_MODES[theme.mode] || null;
+  /* 先清掉上一轮的内联变量，避免旧的 --do-bg 干扰明暗判定 */
+  ['--do-bg', '--do-ink', '--do-dim', '--do-line', '--do-panel',
+    '--do-accent', '--do-accent-2', '--do-accent-soft', '--do-accent-line']
+    .forEach(name => el.style.removeProperty(name));
+  el.style.colorScheme = '';
+  const setVar = (name, value) => {
+    if (value) el.style.setProperty(name, value);
+    else el.style.removeProperty(name);
+  };
+  const baseBg = theme.bg || (preset && preset.bg) || '';
+  const lightish = detectPanelLightMode(el, baseBg);
+  el.dataset.doMode = lightish ? 'light' : 'dark';
+  el.style.colorScheme = preset || theme.bg ? (lightish ? 'light' : 'dark') : '';
+
+  if (preset || theme.bg) {
+    const ink = theme.ink || (lightish ? '#2b2620' : '#e6e0d4');
+    setVar('--do-bg', baseBg || (preset && preset.bg));
+    setVar('--do-ink', ink);
+    setVar('--do-dim', lightish ? '#756b5c' : '#a89f8f');
+    setVar('--do-line', lightish ? 'rgba(62, 50, 33, .22)' : 'rgba(255, 255, 255, .16)');
+    setVar('--do-panel', lightish ? uiMixHex(baseBg || '#f4eee2', '#ffffff', .55) : uiShadeHex(baseBg || '#17161a', .055));
+  } else if (theme.ink) {
+    setVar('--do-ink', theme.ink);
+    setVar('--do-bg', '');
+    setVar('--do-panel', '');
+    setVar('--do-line', '');
+    setVar('--do-dim', '');
+  } else {
+    setVar('--do-bg', '');
+    setVar('--do-ink', '');
+    setVar('--do-panel', '');
+    setVar('--do-line', '');
+    setVar('--do-dim', '');
+  }
+
+  let accent = theme.accent;
+  if (!accent && typeof getComputedStyle === 'function') {
+    /* 跟随酒馆时，从解析后的强调色推导渐变与浅底，避免和酒馆主题撞色 */
+    try {
+      accent = uiColorToHex(getComputedStyle(el).getPropertyValue('--do-accent').trim());
+    } catch (e) { accent = ''; }
+  }
+  if (accent) {
+    if (theme.accent) setVar('--do-accent', accent);
+    setVar('--do-accent-2', uiShadeHex(accent, -.34));
+    setVar('--do-accent-soft', uiHexToRgba(accent, .16));
+    setVar('--do-accent-line', uiHexToRgba(accent, .55));
+  } else {
+    setVar('--do-accent', '');
+    setVar('--do-accent-2', '');
+    setVar('--do-accent-soft', '');
+    setVar('--do-accent-line', '');
+  }
+}
+function themeDraftPatch(patch) {
+  themeDraft = Object.assign({}, effectiveUiTheme(), patch || {});
+  applyUITheme();
+  fillThemeTags();
+  return themeDraft;
+}
+function themeDisplayValues() {
+  const theme = effectiveUiTheme();
+  const preset = UI_THEME_MODES[theme.mode] || null;
+  let bg = theme.bg || (preset && preset.bg) || '';
+  let ink = theme.ink || (preset && preset.ink) || '';
+  let accent = theme.accent;
+  if (UI.root) {
+    try {
+      if (!bg) {
+        const panel = UI.root.querySelector('.do-panel');
+        if (panel) bg = uiColorToHex(getComputedStyle(panel).backgroundColor);
+      }
+      if (!ink) ink = uiColorToHex(getComputedStyle(UI.root).getPropertyValue('--do-ink').trim());
+      if (!accent) accent = uiColorToHex(getComputedStyle(UI.root).getPropertyValue('--do-accent').trim());
+    } catch (e) { /* ignore */ }
+  }
+  return { theme, preset, bg: bg || '#17161a', ink: ink || '#e6e0d4', accent: accent || '#c9a227' };
+}
+function fillThemeTags() {
+  if (!UI.root) return;
+  const view = themeDisplayValues();
+  const theme = view.theme;
+  const modeTag = UI.root.querySelector('[data-theme-tag]');
+  if (modeTag) {
+    modeTag.textContent = theme.mode === 'auto' ? '跟随酒馆' : (theme.mode === 'light' ? '浅色' : '深色');
+  }
+  const accentTag = UI.root.querySelector('[data-theme-accent-tag]');
+  if (accentTag) accentTag.textContent = theme.accent ? theme.accent.toUpperCase() : '跟随酒馆';
+  const bgValue = UI.root.querySelector('[data-theme-bg-value]');
+  if (bgValue) bgValue.textContent = view.bg.toUpperCase();
+  const inkValue = UI.root.querySelector('[data-theme-ink-value]');
+  if (inkValue) inkValue.textContent = view.ink.toUpperCase();
+  UI.root.querySelectorAll('[data-accent]').forEach(btn => {
+    btn.classList.toggle('on', !!theme.accent && String(btn.dataset.accent || '').toLowerCase() === theme.accent);
+  });
+  const status = UI.root.querySelector('[data-theme-status]');
+  if (status) {
+    const dirty = !!themeDraft && JSON.stringify(themeDraft) !== JSON.stringify(uiTheme);
+    status.textContent = dirty ? '有未保存的配色改动，点「保存配色」后长期生效。' : '当前配色已保存到本机。';
+    status.className = 'do-hint' + (dirty ? ' do-hint-dirty' : '');
+  }
+}
+function fillThemeForm() {
+  if (!UI.root) return;
+  const view = themeDisplayValues();
+  const pick = k => UI.root.querySelector(`[data-theme="${k}"]`);
+  const modeEl = pick('mode');
+  if (modeEl) modeEl.value = view.theme.mode;
+  const accentEl = pick('accent');
+  if (accentEl) accentEl.value = view.accent;
+  const bgEl = pick('bg');
+  if (bgEl) bgEl.value = view.bg;
+  const inkEl = pick('ink');
+  if (inkEl) inkEl.value = view.ink;
+  fillThemeTags();
+}
 
 function optionList(items, selected, valueKey, labelKey) {
   return items.map(it => {
@@ -9976,14 +10944,15 @@ function buildPanelHtml() {
 <div class="do-panel" role="dialog" aria-label="命定开局生成器" hidden>
   <header class="do-head">
     <div class="do-title"><span class="do-mark">🜁</span> 命定开局 <span class="do-ver">v${VERSION}</span></div>
-    <button class="do-close" data-act="close" title="关闭">✕</button>
+    <button class="do-iconbtn do-gear" data-act="open-settings" title="设置：模型接口与界面配色" aria-label="设置">⚙</button>
+    <button class="do-iconbtn do-close" data-act="close" title="关闭">✕</button>
   </header>
 
   <nav class="do-tabs" role="tablist">
     <button class="do-tab on" data-tab="edit">造物</button>
     <button class="do-tab" data-tab="sheet">面板</button>
     <button class="do-tab" data-tab="archive">开局库</button>
-    <button class="do-tab" data-tab="api">接口</button>
+    <button class="do-tab" data-tab="lore">世界书</button>
   </nav>
 
   <div class="do-body">
@@ -9999,6 +10968,7 @@ function buildPanelHtml() {
         </div>
         <div class="do-actions">
           <button class="do-btn primary" data-act="edit-apply">✓ 应用修改</button>
+          <button class="do-btn" data-act="asc-seventh-oneclick">✦ 一键第七层级</button>
           <button class="do-btn" data-act="goto-sheet">📊 查看面板</button>
           <button class="do-btn" data-act="cs-apply-current">⚡ 回填自定义开局</button>
           <button class="do-btn" data-act="cs-save-current">💾 存自定义开局</button>
@@ -10007,8 +10977,8 @@ function buildPanelHtml() {
         <details class="do-fold">
           <summary>✨ AI 一键生成完整开局（学习原版预设 · 产物先存自定义类）</summary>
           <div class="do-card do-ai-card" style="margin-top:10px">
-            <div class="do-cardtitle">AI 一键生成自定义开局 <span class="do-tag" data-ai-provider>跟接口同步</span></div>
-            <p class="do-hint">会带上你在「接口」页勾选的世界书条目与原版内置开局预设范例，生成产物自动按同品质最低档先存入自定义类，再载入工作台。</p>
+            <div class="do-cardtitle">AI 一键生成自定义开局 <span class="do-tag" data-ai-provider>跟设置同步</span></div>
+            <p class="do-hint">会带上你在「世界书」页勾选的世界书条目与原版内置开局预设范例，生成产物自动按同品质最低档先存入自定义类，再载入工作台。模型在右上角 ⚙ 设置里连接。</p>
             <label class="do-field"><span>开局构想</span>
               <textarea class="do-input" data-ai-idea rows="2" spellcheck="false" placeholder="例如：大渊王朝西极关落魄剑修，Lv.3，带一把祖传断剑"></textarea></label>
             <label class="do-field"><span>额外约束（可选）</span>
@@ -10032,7 +11002,7 @@ function buildPanelHtml() {
 
       <div class="do-subpane" data-subpane="zaowu" hidden>
         <div class="do-card">
-          <div class="do-cardtitle">AI 造物生成（同品质最低档 · 先存自定义类） <span class="do-tag" data-ai-provider>跟接口同步</span></div>
+          <div class="do-cardtitle">AI 造物生成（同品质最低档 · 先存自定义类） <span class="do-tag" data-ai-provider>跟设置同步</span></div>
           <p class="do-hint">单独生成装备、技能、道具（物品）、资产、伙伴或开局剧情后，自动按同品质最低档先存入自定义类，并可在下方预览微调或拼入开局。</p>
           <div class="do-grid two" style="margin-top:8px">
             <label class="do-field"><span>目标类别</span>
@@ -10150,7 +11120,12 @@ function buildPanelHtml() {
       </div>
     </section>
 
-    <section class="do-pane" data-pane="api" hidden>
+    <section class="do-pane" data-pane="lore" hidden>
+      <div class="do-set-hint">
+        <span>选书与勾条目只管这里；模型接口、提示词、数据出口已移入 <b>⚙ 设置</b>。当前模型：<b data-provider-inline>检测中…</b></span>
+        <button class="do-btn ghost do-btn-tiny" data-act="open-settings">⚙ 打开设置</button>
+      </div>
+
       <div class="do-card">
         <div class="do-cardtitle">分世界书 × 前缀分类勾选 <span class="do-tag" data-lore-status>未读取</span></div>
         <p class="do-hint">全部实时读取绑定卡的世界书原文、禁止自整理。可跨书叠加勾选，并把每轮选择存为方案随时切回。</p>
@@ -10214,70 +11189,143 @@ function buildPanelHtml() {
           <button class="do-btn" data-act="lore-save">保存手动补充与预算</button>
         </div>
       </div>
+    </section>
 
-      <div class="do-card">
-        <div class="do-cardtitle">模型接口 <span class="do-tag" data-provider>未配置（本地模板）</span></div>
-        <label class="do-field"><span>调用通道</span>
-          <select class="do-select" data-llm="mode">
-            <option value="profile">酒馆连接预设（已保存的连接预设直连）</option>
-            <option value="tavern">酒馆主 API（generateRaw，免填 Key）</option>
-            <option value="openai">OpenAI 兼容接口（独立直连）</option>
-          </select></label>
-        <div data-llm-profile-box hidden>
-          <label class="do-field"><span>选择酒馆已保存的连接预设</span>
-            <select class="do-select" data-llm="profileId"></select></label>
-          <label class="do-switch"><input type="checkbox" data-llm="profileIncludePreset"> 发送时附带该连接绑定的对话预设（生成 JSON 建议保持关闭）</label>
-          <div class="do-actions" style="margin-top:6px">
-            <button class="do-btn ghost" data-act="refresh-profiles">↻ 刷新酒馆连接预设</button>
-            <span class="do-tag" data-profile-count>检测中…</span>
+    <section class="do-pane" data-pane="settings" hidden>
+      <div class="do-set-head">
+        <button class="do-btn ghost do-btn-tiny" data-act="settings-back">← 返回</button>
+        <div class="do-cardtitle" style="margin:0">⚙ 设置</div>
+        <span class="do-tag" data-settings-tag>模型 · 提示词 · 数据 · 配色</span>
+      </div>
+
+      <div class="do-settabs" role="tablist">
+        <button class="do-settab on" data-settab="api">接口</button>
+        <button class="do-settab" data-settab="prompts">提示词</button>
+        <button class="do-settab" data-settab="export">数据出口</button>
+        <button class="do-settab" data-settab="appearance">界面配色</button>
+      </div>
+
+      <div class="do-setpane on" data-setpane="api">
+        <div class="do-card">
+          <div class="do-cardtitle">模型接口 <span class="do-tag" data-provider>未配置（本地模板）</span></div>
+          <p class="do-hint">AI 生成（完整开局 / 单项造物 / 世界书学习）都走这里配置的通道；也可在酒馆「API 连接」里存好预设后直接选用。</p>
+          <label class="do-field"><span>调用通道</span>
+            <select class="do-select" data-llm="mode">
+              <option value="profile">酒馆连接预设（已保存的连接预设直连）</option>
+              <option value="tavern">酒馆主 API（generateRaw，免填 Key）</option>
+              <option value="openai">OpenAI 兼容接口（独立直连）</option>
+            </select></label>
+          <div data-llm-profile-box hidden>
+            <label class="do-field"><span>选择酒馆已保存的连接预设</span>
+              <select class="do-select" data-llm="profileId"></select></label>
+            <label class="do-switch"><input type="checkbox" data-llm="profileIncludePreset"> 发送时附带该连接绑定的对话预设（生成 JSON 建议保持关闭）</label>
+            <div class="do-actions" style="margin-top:6px">
+              <button class="do-btn ghost" data-act="refresh-profiles">↻ 刷新酒馆连接预设</button>
+              <span class="do-tag" data-profile-count>检测中…</span>
+            </div>
+            <p class="do-hint">直接复用酒馆「API 连接」里已保存的连接预设（URL / Key / 模型），无需手动重填密钥。</p>
           </div>
-          <p class="do-hint">直接复用酒馆「API 连接」里已保存的连接预设（URL / Key / 模型），无需手动重填密钥。</p>
-        </div>
-        <div data-llm-openai-box>
-          <label class="do-field"><span>Base URL</span>
-            <input class="do-input" data-llm="baseUrl" placeholder="https://api.deepseek.com/v1" spellcheck="false"></label>
-          <label class="do-field"><span>Model</span>
-            <input class="do-input" data-llm="model" placeholder="deepseek-chat" spellcheck="false"></label>
-          <label class="do-field"><span>API Key</span>
-            <input class="do-input" data-llm="apiKey" type="password" placeholder="sk-...（只存本机 localStorage）" spellcheck="false"></label>
-        </div>
-        <div class="do-grid two compact">
-          <label class="do-field"><span>温度</span>
-            <input class="do-input" data-llm="temperature" type="number" min="0" max="2" step="0.1" value="0.9"></label>
-          <label class="do-field"><span>上限 tokens</span>
-            <input class="do-input" data-llm="maxTokens" type="number" min="128" max="16384" step="64" value="2048"></label>
-        </div>
-        <div class="do-actions">
-          <button class="do-btn primary" data-act="save-llm">保存</button>
-          <button class="do-btn" data-act="test-llm">测试连接</button>
-          <button class="do-btn ghost" data-act="clear-llm">清除</button>
-        </div>
-        <div class="do-status" data-llm-status></div>
-      </div>
-
-      <div class="do-card">
-        <div class="do-cardtitle">内置提示词管理 <span class="do-tag" data-prompt-tag>默认</span></div>
-        <label class="do-field"><span>选择场景提示词</span>
-          <select class="do-select" data-prompt-id></select></label>
-        <p class="do-hint" data-prompt-desc></p>
-        <label class="do-field"><span>System 提示词</span>
-          <textarea class="do-input do-prompt-ta" data-prompt-system rows="4" spellcheck="false"></textarea></label>
-        <label class="do-field"><span>User 模板（保留 {{...}} 占位符）</span>
-          <textarea class="do-input do-prompt-ta" data-prompt-user rows="5" spellcheck="false"></textarea></label>
-        <div class="do-actions">
-          <button class="do-btn primary" data-act="prompt-save">💾 保存提示词</button>
-          <button class="do-btn ghost" data-act="prompt-reset">↺ 恢复默认</button>
+          <div data-llm-openai-box>
+            <label class="do-field"><span>Base URL</span>
+              <input class="do-input" data-llm="baseUrl" placeholder="https://api.deepseek.com/v1" spellcheck="false"></label>
+            <label class="do-field"><span>Model</span>
+              <input class="do-input" data-llm="model" placeholder="deepseek-chat" spellcheck="false"></label>
+            <label class="do-field"><span>API Key</span>
+              <input class="do-input" data-llm="apiKey" type="password" placeholder="sk-...（只存本机 localStorage）" spellcheck="false"></label>
+          </div>
+          <div class="do-grid two compact">
+            <label class="do-field"><span>温度</span>
+              <input class="do-input" data-llm="temperature" type="number" min="0" max="2" step="0.1" value="0.9"></label>
+            <label class="do-field"><span>上限 tokens</span>
+              <input class="do-input" data-llm="maxTokens" type="number" min="128" max="16384" step="64" value="2048"></label>
+          </div>
+          <div class="do-actions">
+            <button class="do-btn primary" data-act="save-llm">保存</button>
+            <button class="do-btn" data-act="test-llm">测试连接</button>
+            <button class="do-btn ghost" data-act="clear-llm">清除</button>
+          </div>
+          <div class="do-status" data-llm-status></div>
         </div>
       </div>
 
-      <div class="do-card">
-        <div class="do-cardtitle">数据出口</div>
-        <div class="do-actions">
-          <button class="do-btn" data-act="copy-yaml">📋 stat_data YAML</button>
-          <button class="do-btn" data-act="copy-entry">📋 世界书条目</button>
-          <button class="do-btn" data-act="download">⬇ 下载 JSON</button>
-          <button class="do-btn ghost" data-act="apply">⚡ 写入变量</button>
-          <button class="do-btn ghost" data-act="repair-mvu-asc">🛠 修复当前聊天登神长阶</button>
+      <div class="do-setpane" data-setpane="prompts" hidden>
+        <div class="do-card">
+          <div class="do-cardtitle">内置提示词管理 <span class="do-tag" data-prompt-tag>默认</span></div>
+          <p class="do-hint">覆盖内置场景提示词（只存本机）；占位符 <code>{{...}}</code> 会由生成流程自动填充。</p>
+          <label class="do-field"><span>选择场景提示词</span>
+            <select class="do-select" data-prompt-id></select></label>
+          <p class="do-hint" data-prompt-desc></p>
+          <label class="do-field"><span>System 提示词</span>
+            <textarea class="do-input do-prompt-ta" data-prompt-system rows="4" spellcheck="false"></textarea></label>
+          <label class="do-field"><span>User 模板（保留 {{...}} 占位符）</span>
+            <textarea class="do-input do-prompt-ta" data-prompt-user rows="5" spellcheck="false"></textarea></label>
+          <div class="do-actions">
+            <button class="do-btn primary" data-act="prompt-save">💾 保存提示词</button>
+            <button class="do-btn ghost" data-act="prompt-reset">↺ 恢复默认</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="do-setpane" data-setpane="export" hidden>
+        <div class="do-card">
+          <div class="do-cardtitle">数据出口</div>
+          <p class="do-hint">把当前开局的产物拿去用：复制 stat_data YAML、世界书条目，或直接写入当前聊天变量。</p>
+          <div class="do-actions">
+            <button class="do-btn" data-act="copy-yaml">📋 stat_data YAML</button>
+            <button class="do-btn" data-act="copy-entry">📋 世界书条目</button>
+            <button class="do-btn" data-act="download">⬇ 下载 JSON</button>
+            <button class="do-btn ghost" data-act="apply">⚡ 写入变量</button>
+            <button class="do-btn ghost" data-act="repair-mvu-asc">🛠 修复当前聊天登神长阶</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="do-setpane" data-setpane="appearance" hidden>
+        <div class="do-card">
+          <div class="do-cardtitle">界面配色 <span class="do-tag" data-theme-tag>跟随酒馆</span></div>
+          <p class="do-hint">只改本扩展面板，不动酒馆整体主题。改动即时预览，点「保存配色」后长期生效（存本机）。</p>
+          <label class="do-field"><span>配色模式</span>
+            <select class="do-select" data-theme="mode">
+              <option value="auto">跟随酒馆主题（默认）</option>
+              <option value="dark">深色（夜航羊皮纸）</option>
+              <option value="light">浅色（晨光羊皮纸）</option>
+            </select></label>
+
+          <div class="do-theme-row">
+            <div class="do-theme-label">强调色 <span class="do-tag" data-theme-accent-tag>跟随酒馆</span></div>
+            <div class="do-theme-controls">
+              <input class="do-color" type="color" data-theme="accent" value="#c9a227" aria-label="强调色">
+              <div class="do-swatches">
+                ${UI_ACCENT_PRESETS.map(p => `<button type="button" class="do-swatch" data-act="theme-accent" data-accent="${p.color}" style="--sw:${p.color}" title="${esc(p.name)}"></button>`).join('')}
+              </div>
+              <button class="do-mini" data-act="theme-accent-auto">跟随酒馆</button>
+            </div>
+          </div>
+
+          <div class="do-theme-row">
+            <div class="do-theme-label">面板底色</div>
+            <div class="do-theme-controls">
+              <input class="do-color" type="color" data-theme="bg" value="#17161a" aria-label="面板底色">
+              <span class="do-theme-value" data-theme-bg-value>#17161A</span>
+              <button class="do-mini" data-act="theme-bg-auto">跟随模式</button>
+              <span class="do-hint-inline">默认跟随当前模式的色板；自选后自动按明暗调整文字与描边。</span>
+            </div>
+          </div>
+
+          <div class="do-theme-row">
+            <div class="do-theme-label">文字颜色</div>
+            <div class="do-theme-controls">
+              <input class="do-color" type="color" data-theme="ink" value="#e6e0d4" aria-label="文字颜色">
+              <span class="do-theme-value" data-theme-ink-value>#E6E0D4</span>
+              <button class="do-mini" data-act="theme-ink-auto">跟随模式</button>
+            </div>
+          </div>
+
+          <div class="do-actions">
+            <button class="do-btn primary" data-act="save-theme">💾 保存配色</button>
+            <button class="do-btn ghost" data-act="reset-theme">↺ 恢复默认</button>
+          </div>
+          <p class="do-hint" data-theme-status></p>
         </div>
       </div>
     </section>
@@ -10327,6 +11375,8 @@ function confirmTwice(key, btn, confirmLabel, onConfirm) {
 
 function switchTab(name) {
   if (name === 'roll') name = 'edit';
+  if (name === 'api') name = 'lore'; // 兼容 v2.4 及更早的调用
+  const prev = UI.state.tab;
   UI.state.tab = name;
   UI.root.querySelectorAll('.do-tab').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
   UI.root.querySelectorAll('.do-pane').forEach(p => {
@@ -10334,16 +11384,42 @@ function switchTab(name) {
     p.classList.toggle('on', on);
     p.hidden = !on;
   });
+  const gear = UI.root.querySelector('[data-act="open-settings"]');
+  if (gear) gear.classList.toggle('on', name === 'settings');
+  if (prev === 'settings' && name !== 'settings') {
+    /* 离开设置页：丢弃未保存的配色预览 */
+    themeDraft = null;
+    applyUITheme();
+  }
   if (name === 'archive') renderArchiveTab();
   if (name === 'edit') {
     renderEdit(UI.state.bundle);
     if (UI.state.editSub === 'zaowu') renderZaowuSubTab();
   }
-  if (name === 'api') {
+  if (name === 'lore') renderLoreTab();
+  if (name === 'settings') {
+    themeDraft = Object.assign({}, uiTheme);
+    applyUITheme();
     renderConnectionProfilesSelect();
-    renderLoreTab();
+    fillLlmForm();
     renderPromptsPanel();
+    fillThemeForm();
+    switchSettingsSub(UI.state.settingsSub);
   }
+}
+
+function switchSettingsSub(sub) {
+  if (!UI.root) return;
+  if (!['api', 'prompts', 'export', 'appearance'].includes(sub)) sub = 'api';
+  UI.state.settingsSub = sub;
+  UI.root.querySelectorAll('[data-settab]').forEach(b => b.classList.toggle('on', b.dataset.settab === sub));
+  UI.root.querySelectorAll('[data-setpane]').forEach(p => {
+    const on = p.dataset.setpane === sub;
+    p.classList.toggle('on', on);
+    p.hidden = !on;
+  });
+  if (sub === 'prompts') renderPromptsPanel();
+  if (sub === 'appearance') fillThemeForm();
 }
 
 function switchEditSub(sub) {
@@ -10753,11 +11829,19 @@ function renderAscensionCard(rawAsc, level) {
   if (asc.神位) summaryParts.push(`神位:${asc.神位}`);
   if (asc.神国 && asc.神国.名称) summaryParts.push(`神国:${asc.神国.名称}`);
   const badgeText = summaryParts.length ? summaryParts.join(' · ') : '未开启（Lv.13+ 自动启用）';
+  const stageButtons = (typeof SEVENTH_TIER_STAGE_META !== 'undefined' ? SEVENTH_TIER_STAGE_META : []).map(
+    s => `<button type="button" class="do-mini${s.id === 'new' ? ' primary' : ''}" data-act="asc-stage" data-stage="${esc(s.id)}" title="${esc(s.desc)}">▸ ${esc(s.label)}</button>`
+  ).join('');
 
   return `
     <details class="do-fold do-card do-asc-card" data-asc-card${openAttr}>
       <summary>✨ 登神长阶（Lv.13+ / Lv.25 严格 MVU Zod 格式） <span class="do-tag ${asc.是否开启 ? 'ok' : ''}">${esc(badgeText)}</span></summary>
       <p class="do-hint" style="margin-top:8px">注入 MVU 时自动规范为严格格式（叶子值纯字符串、<code>神国</code> 为 <code>{ 名称, 描述 }</code> 对象、剔除品质/类型/标签等非法字段），防止原版 25 级注入格式校验失败或丢失。</p>
+      <div class="do-actions" style="margin-top:8px">
+        ${stageButtons}
+      </div>
+      <p class="do-hint">点阶段按钮会先同步当前表单，再把等级设为 Lv.25、五维按硬顶 20 重新均摊，并填入该阶段的神位/法则/神国；填完可继续在下方微调。</p>
+      ${lvNum >= 25 && (!asc.神位 || !Object.keys(asc.法则).length) ? '<p class="do-hint" style="color:var(--do-bad,#c0392b)">当前是 Lv.25 但神位或法则为空，严格 Zod 校验会视为不完整；点上方阶段按钮即可补齐。</p>' : ''}
       <label class="do-switch" style="margin-top:8px">
         <input type="checkbox" data-asc="是否开启"${asc.是否开启 ? ' checked' : ''}> 是否开启（Lv.13 及以上强制为开启）
       </label>
@@ -10772,6 +11856,13 @@ function renderAscensionCard(rawAsc, level) {
       ${ascSlotHtml('要素', '要素', asc.要素)}
       ${ascSlotHtml('权能', '权能', asc.权能)}
       ${ascSlotHtml('法则', '法则', asc.法则)}
+      <div class="do-actions" style="margin-top:10px">
+        <button class="do-btn" data-act="inject-asc-only">⚡ 只注入登神长阶</button>
+        <button class="do-btn ghost" data-act="arm-asc-post">🕒 踏上旅程后自动补写</button>
+        <button class="do-btn ghost" data-act="asc-save-native">💾 存为原版第七层级预设</button>
+        <button class="do-btn ghost" data-act="asc-seventh-oneclick">✦ 补齐全套 Lv.25</button>
+      </div>
+      <p class="do-hint">「只注入」保留当前世界/任务/新闻/关系，只改 <code>stat_data.主角.登神长阶</code>；「踏上旅程后自动补写」会在原版建角写入 Lv.25 后自动合并登神长阶，避免被原版写空。</p>
     </details>
   `;
 }
@@ -10794,7 +11885,11 @@ function updateEditStats() {
   const sumEl = UI.root.querySelector('[data-edit-sum]');
   if (sumEl) {
     const maxPts = talent.points != null ? talent.points : talent.max;
-    sumEl.textContent = `总和 ${sum}（天赋基础 ${maxPts} + 升级 ${Math.max(0, level - 1)} + 层级 ${(tierOf(level).t - 1) * 5}）`;
+    const hardCap = typeof SEVENTH_TIER_HARD_CAP !== 'undefined' ? SEVENTH_TIER_HARD_CAP : 20;
+    const over = level >= 25 ? ATTR_KEYS.filter(k => attrs[k] > hardCap) : [];
+    sumEl.textContent = `总和 ${sum}（天赋基础 ${maxPts} + 升级 ${Math.max(0, level - 1)} + 层级 ${(tierOf(level).t - 1) * 5}）`
+      + (level >= 25 ? ` · 第七层级硬顶 ${hardCap}${over.length ? `（${over.join('/')} 超限）` : ' ✓'}` : '');
+    sumEl.className = over.length ? 'do-tag bad' : 'do-tag';
   }
 
   const resEl = UI.root.querySelector('[data-edit-res]');
@@ -11553,7 +12648,49 @@ async function onAction(act, el) {
   switch (act) {
     case 'close': closePanel(); break;
     case 'goto-sheet': switchTab('sheet'); break;
-    case 'goto-lore': switchTab('api'); break;
+    case 'goto-lore': switchTab('lore'); break;
+    case 'open-settings': {
+      if (UI.state.tab === 'settings') {
+        switchTab(UI.state.returnTab || 'edit');
+      } else {
+        UI.state.returnTab = UI.state.tab || 'edit';
+        switchTab('settings');
+      }
+      break;
+    }
+    case 'settings-back': switchTab(UI.state.returnTab || 'edit'); break;
+    case 'save-theme': {
+      saveUITheme();
+      fillThemeForm();
+      toast('已保存界面配色（只影响本扩展面板）', 2600);
+      break;
+    }
+    case 'reset-theme': {
+      resetUITheme();
+      fillThemeForm();
+      toast('已恢复默认配色', 2200);
+      break;
+    }
+    case 'theme-accent': {
+      themeDraftPatch({ accent: normalizeUiHex(el && el.dataset.accent) });
+      fillThemeForm();
+      break;
+    }
+    case 'theme-accent-auto': {
+      themeDraftPatch({ accent: '' });
+      fillThemeForm();
+      break;
+    }
+    case 'theme-bg-auto': {
+      themeDraftPatch({ bg: '' });
+      fillThemeForm();
+      break;
+    }
+    case 'theme-ink-auto': {
+      themeDraftPatch({ ink: '' });
+      fillThemeForm();
+      break;
+    }
     case 'goto-zaowu-lib': switchEditSub('zaowu'); break;
     case 'assemble-refresh': renderAssembleSection(); break;
     case 'assemble-add':
@@ -11625,7 +12762,7 @@ async function onAction(act, el) {
       break;
     }
     case 'ai-gen-opening': {
-      if (getProviderInfo().id === 'none') { toast('请先在「接口」页选好连接预设、酒馆主 API 或填写 OpenAI 接口'); switchTab('api'); break; }
+      if (getProviderInfo().id === 'none') { toast('请先在 ⚙ 设置 → 接口 里选好连接预设、酒馆主 API 或填写 OpenAI 接口'); openSettings('api'); break; }
       const idea = (UI.root.querySelector('[data-ai-idea]') && UI.root.querySelector('[data-ai-idea]').value) || '';
       const constraints = (UI.root.querySelector('[data-ai-constraints]') && UI.root.querySelector('[data-ai-constraints]').value) || '';
       const learnNativeEl = UI.root.querySelector('[data-ai-learn-native]');
@@ -11679,7 +12816,9 @@ async function onAction(act, el) {
     case 'cs-apply-current': {
       if (!b) { toast('先生成或载入开局'); break; }
       const r = applyToCustomStart(b);
-      toast(r.ok ? `已回填到自定义开局界面：${r.preset.name}` : r.reason, 3600);
+      toast(r.ok
+        ? `已回填到自定义开局界面：${r.preset.name}${r.armedSeventhTier ? '（已待命：踏上旅程后自动补写登神长阶）' : ''}`
+        : r.reason, 4200);
       break;
     }
     case 'cs-capture': {
@@ -11730,7 +12869,7 @@ async function onAction(act, el) {
       const r = applyToCustomStart(p);
       if (r.ok) {
         await saveStartPreset(p, { setLastUsed: true });
-        toast('已回填到自定义开局界面：' + p.name, 3000);
+        toast('已回填到自定义开局界面：' + p.name + (r.armedSeventhTier ? '（已待命：踏上旅程后自动补写登神长阶）' : ''), 4200);
       } else {
         toast(r.reason, 3800);
       }
@@ -11939,7 +13078,7 @@ async function onAction(act, el) {
       break;
     }
     case 'ai-forge-item': {
-      if (getProviderInfo().id === 'none') { toast('请先在「接口」页配置模型或切到酒馆连接预设/主 API'); switchTab('api'); break; }
+      if (getProviderInfo().id === 'none') { toast('请先在 ⚙ 设置 → 接口 里配置模型，或切到酒馆连接预设/主 API'); openSettings('api'); break; }
       const kind = UI.root.querySelector('[data-forge-kind]').value;
       const rarityEl = UI.root.querySelector('[data-forge-rarity]');
       const rarity = rarityEl ? rarityEl.value : 'auto';
@@ -12052,6 +13191,79 @@ async function onAction(act, el) {
 
     /* ----- 编辑 ----- */
     case 'edit-apply': applyEdit(); break;
+    case 'asc-seventh-oneclick': {
+      let target = b;
+      if (target) syncEditFieldsToBundle(target);
+      else target = createBlankOpening({ level: 25, talent: 'cs_zhuoyue' });
+      const keepTalent = target.hero && target.hero.talent && target.hero.talent.isCustomStart
+        ? target.hero.talentLevel : 'cs_zhuoyue';
+      const next = forgeSeventhTierBundle(target, { stage: 'new', talent: keepTalent, keepAscension: true });
+      renderAll(next);
+      toast(`已生成合规第七层级 Lv.25（单项≤20）：神位「${next.hero.登神长阶.神位}」· ${Object.keys(next.hero.登神长阶.法则).length} 条法则。可「回填自定义开局」或「只注入登神长阶」。`, 5600);
+      break;
+    }
+    case 'asc-stage': {
+      if (!b) { toast('先初始化开局'); break; }
+      syncEditFieldsToBundle(b);
+      const stage = (el && el.dataset.stage) || 'new';
+      const stageMeta = (typeof SEVENTH_TIER_STAGE_META !== 'undefined' ? SEVENTH_TIER_STAGE_META : []).find(s => s.id === stage);
+      const keepTalent = b.hero && b.hero.talent && b.hero.talent.isCustomStart ? b.hero.talentLevel : 'cs_zhuoyue';
+      const next = forgeSeventhTierBundle(b, { stage, talent: keepTalent, keepAscension: false });
+      renderAll(next);
+      const asc = next.hero.登神长阶;
+      toast(`已填入「${stageMeta ? stageMeta.label : stage}」：${asc.神位} · ${Object.keys(asc.法则).length} 法则${asc.神国 && asc.神国.名称 ? ' · 神国「' + asc.神国.名称 + '」' : ''}`, 4600);
+      break;
+    }
+    case 'asc-save-native': {
+      if (!b) { toast('先初始化开局'); break; }
+      syncEditFieldsToBundle(b);
+      try {
+        const r = await saveSeventhTierStartPreset({ bundle: b });
+        if (r.saved && r.saved.ok) {
+          renderArchiveTab();
+          toast(`已生成并保存原版第七层级预设「${r.saved.preset.name}」`, 4400);
+        } else {
+          toast('保存失败：' + ((r.saved && r.saved.reason) || '当前版本不支持保存'), 4400);
+        }
+      } catch (e) {
+        toast('保存失败：' + (e && e.message ? e.message : String(e)), 4400);
+      }
+      break;
+    }
+    case 'inject-asc-only': {
+      if (!b) { toast('先初始化开局'); break; }
+      syncEditFieldsToBundle(b);
+      const ascCheck = typeof normalizeAscension === 'function' ? normalizeAscension(b.hero.登神长阶, b.hero.level) : null;
+      if (!ascCheck || !ascCheck.神位 || !Object.keys(ascCheck.法则 || {}).length) {
+        toast('登神长阶不完整：至少需要「神位 + 1 条法则」。先点「一键第七层级」或补好再单注入。', 4600);
+        break;
+      }
+      const cur = typeof getCurrentStatData === 'function' ? getCurrentStatData() : { ok: false };
+      const curLv = (cur && cur.ok && cur.statData && cur.statData.主角) ? (Number(cur.statData.主角.等级) || 0) : 0;
+      if (curLv && Number(b.hero.level) && curLv !== Number(b.hero.level)) {
+        toast(`当前聊天主角为 Lv.${curLv}，开局是 Lv.${b.hero.level}；已取消单注入，避免把高等级登神长阶写进低等级角色。请先用原版踏上旅程或整表注入。`, 5600);
+        break;
+      }
+      const r = await injectAscensionOnly(b.hero.登神长阶, { level: b.hero.level });
+      if (r.ok) {
+        toast(`已只写入登神长阶（Lv.${r.level} · 神位「${r.asc.神位}」 · ${Object.keys(r.asc.法则).length} 法则 · ${r.via}）`, 4800);
+      } else {
+        toast('只注入失败：' + r.reason, 4800);
+      }
+      break;
+    }
+    case 'arm-asc-post': {
+      if (!b) { toast('先初始化开局'); break; }
+      syncEditFieldsToBundle(b);
+      const enh = typeof getActiveCustomStartEnhancer === 'function' ? getActiveCustomStartEnhancer() : null;
+      if (!enh || typeof enh.armSeventhTierPostJourney !== 'function') {
+        toast('未检测到打开的自定义开局界面；请先打开自定义开局消息', 4400);
+        break;
+      }
+      const r = enh.armSeventhTierPostJourney({ asc: b.hero.登神长阶, level: b.hero.level });
+      toast(r.ok ? r.message : r.reason, 5200);
+      break;
+    }
     case 'edit-reset': {
       const fresh = (b && b._sourcePreset)
         ? startPresetToBundle(b._sourcePreset)
@@ -12306,6 +13518,14 @@ function renderProviderTag() {
   if (tag) tag.textContent = info.label;
   if (UI.root) {
     UI.root.querySelectorAll('[data-ai-provider]').forEach(el => { el.textContent = info.label; });
+    UI.root.querySelectorAll('[data-provider-inline]').forEach(el => { el.textContent = info.label; });
+    const gear = UI.root.querySelector('[data-act="open-settings"]');
+    if (gear) {
+      gear.dataset.providerState = info.id === 'none' ? 'warn' : 'ok';
+      gear.title = info.id === 'none'
+        ? '设置：模型接口未配置 · 界面配色'
+        : `设置：${info.label} · 界面配色`;
+    }
   }
 }
 
@@ -12314,6 +13534,7 @@ function openPanel(tab) {
   UI.els.backdrop.hidden = false;
   UI.els.panel.hidden = false;
   document.body.classList.add('do-open-body');
+  applyUITheme();
   if (!UI.state.bundle) {
     const b = createBlankOpening({ talent: 'cs_putong' });
     renderAll(b);
@@ -12400,6 +13621,8 @@ function mountUI() {
     if (tabEl) { switchTab(tabEl.dataset.tab); return; }
     const subEl = ev.target.closest('.do-subtab');
     if (subEl) { switchEditSub(subEl.dataset.subtab); return; }
+    const setTabEl = ev.target.closest('[data-settab]');
+    if (setTabEl) { switchSettingsSub(setTabEl.dataset.settab); return; }
     const zwKindEl = ev.target.closest('[data-zw-kind]');
     if (zwKindEl) {
       UI.state.zwKind = zwKindEl.dataset.zwKind;
@@ -12440,6 +13663,10 @@ function mountUI() {
     if (ev.target.matches('[data-zw-search]')) {
       UI.state.zwSearch = ev.target.value;
       renderZaowuSubTab();
+    }
+    if (ev.target.matches('[data-theme="accent"], [data-theme="bg"], [data-theme="ink"]')) {
+      const key = ev.target.dataset.theme;
+      themeDraftPatch({ [key]: normalizeUiHex(ev.target.value) });
     }
   });
 
@@ -12519,6 +13746,15 @@ function mountUI() {
       UI.state.promptId = ev.target.value;
       renderPromptsPanel();
     }
+    if (ev.target.matches('[data-theme="mode"]')) {
+      themeDraftPatch({ mode: ev.target.value });
+      fillThemeForm();
+    }
+    if (ev.target.matches('[data-theme="accent"], [data-theme="bg"], [data-theme="ink"]')) {
+      const key = ev.target.dataset.theme;
+      themeDraftPatch({ [key]: normalizeUiHex(ev.target.value) });
+      fillThemeForm();
+    }
   });
 
   UI.els.backdrop.addEventListener('click', closePanel);
@@ -12526,17 +13762,45 @@ function mountUI() {
     if (ev.key === 'Escape' && !UI.els.panel.hidden) closePanel();
   });
 
+  /* 酒馆切换明暗/主题色时，「跟随酒馆」自动同步 */
+  if (typeof MutationObserver === 'function') {
+    let themeSyncTimer = 0;
+    const scheduleThemeSync = () => {
+      clearTimeout(themeSyncTimer);
+      themeSyncTimer = setTimeout(() => {
+        applyUITheme();
+        if (UI.state.tab === 'settings' && UI.state.settingsSub === 'appearance') fillThemeForm();
+      }, 80);
+    };
+    UI.themeObserver = new MutationObserver(scheduleThemeSync);
+    const themeWatch = { attributes: true, attributeFilter: ['style', 'class', 'data-theme', 'data-theme-mode'] };
+    UI.themeObserver.observe(document.documentElement, themeWatch);
+    if (document.body) UI.themeObserver.observe(document.body, themeWatch);
+  }
+
   loadPromptOverrides();
   loadLoreState();
   loadLLMConfig();
+  loadUITheme();
   fillLlmForm();
+  fillThemeForm();
+  applyUITheme();
   renderProviderTag();
   return holder;
 }
 
 function openInterface() {
+  openSettings('api');
+}
+
+function openSettings(sub) {
   if (!UI.root) mountUI();
-  openPanel('api');
+  if (UI.els.panel && UI.els.panel.hidden) openPanel('settings');
+  else if (UI.state.tab !== 'settings') {
+    UI.state.returnTab = UI.state.tab || 'edit';
+    switchTab('settings');
+  }
+  switchSettingsSub(sub || UI.state.settingsSub || 'api');
 }
 
 /* ---------- 40_boot.js ---------- */
@@ -12598,6 +13862,7 @@ function bootWhenReady() {
   loadPromptOverrides();
   loadLoreState();
   loadLLMConfig();
+  loadUITheme();
 
   // 启动命定造物 0.2.1 自定义开局 iframe 增强引擎（兼容原生扩展与脚本环境）
   try {
@@ -12662,7 +13927,7 @@ const DestinyOpening = {
   seedSalt: 'destiny-opening',
 
   /* 数据 */
-  pools: { RACES, REGIONS, ORIGINS, TALENTS, CUSTOM_START_TALENT_LIST, HOOKS, SKILLS, WEAPONS, ARMORS, ITEMS, NEWS, MISSIONS },
+  pools: { RACES, REGIONS, ORIGINS, TALENTS, CUSTOM_START_TALENT_LIST, HOOKS, SKILLS, WEAPONS, ARMORS, ITEMS, NEWS, MISSIONS, ASCENSION_THEMES, SEVENTH_TIER_STAGE_META },
   rules: RULES,
   registerRace, registerRegion, registerOrigin, registerHook, registerNews,
 
@@ -12746,14 +14011,39 @@ const DestinyOpening = {
     toStairway: ascensionToCustomStartStairway,
     sanitizeStatData: sanitizeStatDataAscension,
     repairCurrentChat: repairCurrentChatAscension,
+    injectOnly: injectAscensionOnly,
+  },
+  seventhTier: {
+    level: typeof SEVENTH_TIER_LV !== 'undefined' ? SEVENTH_TIER_LV : 25,
+    hardCap: typeof SEVENTH_TIER_CAP !== 'undefined' ? SEVENTH_TIER_CAP : 20,
+    stages: typeof SEVENTH_TIER_STAGE_META !== 'undefined' ? SEVENTH_TIER_STAGE_META : [],
+    themes: typeof ASCENSION_THEMES !== 'undefined' ? ASCENSION_THEMES : [],
+    forge: forgeSeventhTierBundle,
+    buildAscension: buildSeventhTierAscension,
+    audit: auditSeventhTier,
+    allocation: seventhTierAttributeAllocation,
+    ensureStatData: ensureSeventhTierStatData,
+    injectAscension: injectAscensionOnly,
+    createPreset: createSeventhTierStartPreset,
+    savePreset: saveSeventhTierStartPreset,
   },
 
   /* 接入与 UI */
   inject: bundle => injectStatData(buildStatData(bundle)),
   injectStatData, injectOpening, getInjectError, variableTarget, activeWorldBooks,
-  applyToVariables, mountUI, open: openPanel, openInterface, close: closePanel, toggle: togglePanel,
+  applyToVariables, mountUI, open: openPanel, openInterface, openSettings, close: closePanel, toggle: togglePanel,
   render: () => (UI.root ? renderAll(UI.state.bundle) : null),
   current: () => UI.state.bundle,
+
+  /* 面板外观（只影响本扩展面板） */
+  theme: {
+    get: () => Object.assign({}, effectiveUiTheme()),
+    set: patch => saveUITheme(patch),
+    reset: () => resetUITheme(),
+    apply: () => applyUITheme(),
+    presets: UI_ACCENT_PRESETS.map(p => Object.assign({}, p)),
+    modes: Object.keys(UI_THEME_MODES),
+  },
 
   /* 命定自定义开局（start_presets）与双向联动 */
   presets: {

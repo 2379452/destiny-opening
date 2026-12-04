@@ -1,6 +1,10 @@
-# 🜁 命定开局生成器 Destiny Opening Forge v2.4.0
+# 🜁 命定开局生成器 Destiny Opening Forge v2.5.0
 
 面向《命定之诗与黄昏之歌 v4.3》的**全能开局工作台（手机端优先设计 · 全面融合原版自定义开局界面）**：
+- **新增 ⚙ 设置（v2.5.0）**：顶部设置图标集中管理「模型接口 / 内置提示词 / 数据出口 / 界面配色」；原「接口」页只保留世界书勾选，并正式更名为「**世界书**」页。
+- **界面配色可调（v2.5.0）**：设置里可切换「跟随酒馆 / 深色 / 浅色」、自选强调色（附 6 套预设色）、自定义面板底色与文字色；只作用于本扩展面板、实时预览、存本机，不影响酒馆整体主题。
+- **一键合规第七层级（v2.5.0）**：在「开局拼接」点 **✦ 一键第七层级**，自动把等级设为 Lv.25、五维按世界书硬顶 **20** 收口（天赋点守恒 + 24 点升级点均摊），补足转生点预算，并按「新晋神明 / 巩固神格 / 开辟神国」三阶段填好严格 MVU Zod 的 `登神长阶`（神位 / 法则 / 神国）。
+- **第七层级生成与注入补全（v2.5.0）**：新增 **⚡ 只注入登神长阶**（保留世界 / 任务 / 新闻 / 关系，只改 `stat_data.主角.登神长阶`）、**🕒 踏上旅程后自动补写**（原版 `ia()` 会把登神长阶写空，本功能在 Lv.25 建角后自动合并，只认新追加消息或状态栏变化，避免误伤旧楼层）与 **💾 存为原版第七层级预设**；原版自定义开局顶部栏新增 **👑 七阶** 按钮，一键把当前界面设为 Lv.25（硬顶20 + 24 升级点）并待命补写；新增 `DestinyOpening.seventhTier` API（`forge / buildAscension / audit / injectAscension / createPreset / savePreset`）。
 - **自定义开局界面内嵌「✨ AI 自助生成」工作台（v2.4.0 全面融合）**：直接在自定义开局顶部栏及 Step 1~3（基础设定、自定义装备/道具/资产/技能表单、自定义伙伴表单、【自定义开局】剧情、自定义类列表）唤起 AI 生成，支持「完整开局」「单项生成」「接口与世界书」一站操作。
 - **生成产物先存入自定义类 + 同品质最低档转生点消耗**：AI 生成的装备/道具/资产/技能/伙伴/开局剧情会先按原版 `custom_start` 同品质最低档（如普通物品 `5` 点、普通资产 `100` 点、第一层级伙伴 `100` 点）自动定费并存入角色卡自定义类，再由你一键选中、填入表单微调或回填整套开局。
 - **支持单独单项生成 & 原版内置开局预设学习**：可单独用 API 生成主角基础设定、装备、道具、资产、技能、伙伴或开局剧情；生成时支持自动读取或挑选原版自定义开局内置的开局预设（`backgrounds.json`）、基础设定表（`baseInfo.json`）及造物范例供 AI 学习。
@@ -37,10 +41,19 @@
 3. **命定造物 0.2.1（「造物」页 → 命定造物库 / 自定义开局页面内）**：
    - 在自定义开局界面内可直接使用「自定义装备/道具/资产/技能/伙伴/开局剧情」、卡片「+ 修改」、表单「添加到自定义类」以及「开局模板插件」；
    - 在扩展面板「造物」页可直接按 6 类管理条目、调用 AI 单件造物，或重新加载/导出/解除开局模板。
-4. **分世界书与每轮选择保存（「接口」页）**：
+4. **分世界书与每轮选择保存（「世界书」页）**：
    - 按 **世界书（DLC 优先排序）→ 条目前缀 `[...]` 自动分组** 展示，支持单组全选/清空、跨书叠加勾选；
    - 可点 **✨ 建角推荐(DLC优先)** 自动勾选核心建角条目并跳过局内无关规则；
    - 每次勾选后可点 **💾 存为方案** 或 **📌 记录本轮**（AI 调用时也会自动记录当轮快照），随时从下拉框切回任意一轮的世界书选择。
+5. **右上角 ⚙ 设置（接口 / 提示词 / 数据出口 / 界面配色）**：
+   - **接口**：酒馆连接预设直连、酒馆主 API、或独立 OpenAI 兼容接口（Base URL / Key / Model / 温度 / tokens），支持保存与测试连接；
+   - **提示词**：编辑 5 套内置场景提示词的 System / User 模板，可一键恢复默认；
+   - **数据出口**：复制 stat_data YAML、复制世界书条目、下载 JSON、写入当前聊天变量、修复登神长阶；
+   - **界面配色**：跟随酒馆 / 深色 / 浅色、强调色与色板、面板底色、文字颜色，改动即时预览并可恢复默认。
+6. **第七层级（Lv.25）**：
+   - **面板内**：造物 → 开局拼接 → **✦ 一键第七层级**（或登神长阶卡片里的三阶段按钮）→ 「⚡ 回填自定义开局」；
+   - **原版界面内**：自定义开局顶部栏点 **👑 七阶**，直接把当前角色设为 Lv.25（卓越/当前天赋，硬顶 20）并待命补写；
+   - 回填/七阶之后，在原版点「踏上旅程」，本扩展会自动把登神长阶合并进 `stat_data.主角`，不会再被原版写空；也可随时用「⚡ 只注入登神长阶」手动补写。
 
 ---
 
@@ -48,10 +61,14 @@
 
 - `DestinyOpening.rollCharacterProfile` / `rollReincarnationPoints` / `calcCustomStartCost` / `resolveTalentSpec`：严格对齐原版自定义开局与 DLC 公式 Roll 属性、设定与转生点
 - `DestinyOpening.presets`：`list / get / save / rename / duplicate / remove / fromBundle / toBundle / capture / applyToUI / exportJson / importJson`
+- `DestinyOpening.seventhTier`：`forge(bundle, opts) / buildAscension(stage, opts) / audit(bundle) / injectAscension(asc, opts) / createPreset(opts) / savePreset(opts)`；`stage` 取 `new / consolidated / kingdom`
+- `DestinyOpening.ascension.injectOnly(asc, opts)`：只写 `stat_data.主角.登神长阶`，不动世界 / 任务 / 新闻 / 关系
 - `DestinyOpening.zaowu`：在原有模板 API 基础上新增 `library.{list, add, remove, update, merge, match, pick}`、`mvu.{statData, list, collect, collectCategory, isCollected}` 与 `runtime.{start, stop, status, activeEnhancer}`
 - `DestinyOpening.lore`：`list / info / text / toggleEntry / setGroupSelection / recommend / parsePrefix / binding.{get, bind, unbind, listChars} / profiles.{list, save, load, remove} / rounds.{list, record, load, remove, clear}`
 - `DestinyOpening.prompts`：`list / get / render / setOverride / reset`
 - `DestinyOpening.ai`：`generateFullOpening / forgeItem / generatePartner`
+- `DestinyOpening.openSettings(sub)`：直接打开设置页（`api` / `prompts` / `export` / `appearance`）
+- `DestinyOpening.theme`：`get / set / reset / apply`，读写面板配色（如 `theme.set({ mode: 'light', accent: '#8f6bd8' })`）
 
 ---
 
