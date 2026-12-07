@@ -1,5 +1,5 @@
 /* =============================================================
- * 命定开局生成器 / Destiny Opening Forge v2.7.0
+ * 命定开局生成器 / Destiny Opening Forge v2.8.0
  * 世界观：命定之诗与黄昏之歌 v4.3（复兴纪元 488 · 阿斯塔利亚）
  *
  * 扩展用法：整个文件夹放进
@@ -21,7 +21,7 @@
  * 《核心数值总表》《品质效果限定规则》《经济价格指南》
  * ============================================================= */
 
-const VERSION = '2.7.0';
+const VERSION = '2.8.0';
 
 /* 原生自定义开局 1.2.5 同品质最低档转生点消耗与默认资源基址 */
 const CUSTOM_START_DEFAULT_ASSET_BASE = 'https://cdn.poem-of-destiny.com/assets/1.2.5/frontend';
@@ -5999,8 +5999,9 @@ function normalizeAscensionLibraryPayload(raw) {
     ? normalizeAscension(rawAsc, level)
     : rawAsc;
   const kingdom = isPlainObject(asc.神国) ? asc.神国 : { 名称: '', 描述: '' };
+  const owner = String(src.owner || '').trim();
   const name = String(src.name || ('登神长阶 · ' + (asc.神位 || kingdom.名称 || '未命名'))).trim();
-  return {
+  const out = {
     name,
     level,
     神位: String(asc.神位 || ''),
@@ -6009,6 +6010,9 @@ function normalizeAscensionLibraryPayload(raw) {
     法则: cloneJson(asc.法则 || {}),
     神国: { 名称: String(kingdom.名称 || ''), 描述: String(kingdom.描述 || '') },
   };
+  /* NPC 的登神长阶记录来源名；主角条目不写 owner，保持与旧收藏记录指纹一致 */
+  if (owner) out.owner = owner;
+  return out;
 }
 
 function checkAscensionLibraryPayload(p) {
@@ -6374,8 +6378,12 @@ function getArchive(id) {
   return readArchive().find(x => x.id === id) || null;
 }
 
-/* ---------- 7. MVU 状态栏收藏引擎（装备 / 道具 / 技能 / 资产 / 伙伴） ---------- */
+/* ---------- 7. MVU 状态栏收藏引擎（主角 / NPC：装备 / 道具 / 技能 / 资产 / 登神长阶 + 伙伴） ---------- */
 const MVU_BOOKMARK_KINDS = ['equipment', 'item', 'skill', 'asset', 'partner'];
+const MVU_TAB_KINDS = ['equipment', 'item', 'skill', 'asset', 'ascension', 'partner'];
+const MVU_HERO_OWNER_ID = 'hero';
+const MVU_HERO_LABEL = '主角';
+const MVU_NPC_PREFIX = 'npc:';
 
 function normalizeMvuRarity(raw) {
   const s = String(raw || '').trim();
@@ -6401,6 +6409,94 @@ function normalizeMvuTags(raw) {
   if (Array.isArray(raw)) return raw.map(x => String(x || '').trim()).filter(Boolean);
   if (typeof raw === 'string' && raw.trim()) return raw.split(/[、,，|]/).map(s => s.trim()).filter(Boolean);
   return [];
+}
+
+/* ---------- 7a. 收藏对象：主角或关系列表里的 NPC ---------- */
+function mvuOwnerIdOf(name) {
+  return MVU_NPC_PREFIX + String(name);
+}
+
+function mvuOwners(statData) {
+  const sd = isPlainObject(statData) ? statData : {};
+  const hero = isPlainObject(sd.主角) ? sd.主角 : {};
+  const owners = [{
+    id: MVU_HERO_OWNER_ID,
+    name: MVU_HERO_LABEL,
+    label: MVU_HERO_LABEL,
+    isHero: true,
+    level: Math.max(1, Math.min(25, Number(hero.等级) || 1)),
+  }];
+  const rels = isPlainObject(sd.关系列表) ? sd.关系列表 : {};
+  Object.keys(rels).forEach(name => {
+    const npc = rels[name];
+    if (!isPlainObject(npc)) return;
+    const clean = String(name || '').trim();
+    if (!clean) return;
+    owners.push({
+      id: mvuOwnerIdOf(clean),
+      name: clean,
+      label: clean,
+      isHero: false,
+      level: Math.max(1, Math.min(25, Number(npc.等级) || 1)),
+    });
+  });
+  return owners;
+}
+
+function resolveMvuOwner(statData, ownerId) {
+  const owners = mvuOwners(statData);
+  const id = String(ownerId || '').trim();
+  return owners.find(o => o.id === id) || owners[0];
+}
+
+function mvuOwnerSource(statData, owner) {
+  const sd = isPlainObject(statData) ? statData : {};
+  if (!owner || owner.isHero) return isPlainObject(sd.主角) ? sd.主角 : {};
+  const rels = isPlainObject(sd.关系列表) ? sd.关系列表 : {};
+  return isPlainObject(rels[owner.name]) ? rels[owner.name] : {};
+}
+
+function mvuAscensionRawOf(src) {
+  if (!isPlainObject(src)) return null;
+  if (src.登神长阶 !== undefined) return src.登神长阶;
+  if (src.stairway !== undefined) return src.stairway;
+  return null;
+}
+
+function mvuAscensionHasContent(payload) {
+  if (!isPlainObject(payload)) return false;
+  return !!payload.神位
+    || Object.keys(payload.要素 || {}).length > 0
+    || Object.keys(payload.权能 || {}).length > 0
+    || Object.keys(payload.法则 || {}).length > 0
+    || !!(payload.神国 && (payload.神国.名称 || payload.神国.描述));
+}
+
+/** 把任意来源（主角 / NPC）的登神长阶转成收藏库条目；NPC 条目带 owner 以便区分同名神位 */
+function mvuAscensionLibraryPayload(ownerName, rawAsc, level) {
+  const lv = Math.max(1, Math.min(25, Number(level) || 25));
+  const norm = typeof normalizeAscension === 'function'
+    ? normalizeAscension(rawAsc, lv)
+    : (isPlainObject(rawAsc) ? rawAsc : {});
+  const godHead = String(norm.神位 || '');
+  const kingdom = isPlainObject(norm.神国) ? norm.神国 : { 名称: '', 描述: '' };
+  const isHero = !ownerName || String(ownerName).trim() === MVU_HERO_LABEL;
+  const owner = isHero ? '' : String(ownerName).trim();
+  const title = godHead || kingdom.名称 || '';
+  const name = isHero
+    ? ('登神长阶' + (title ? ' · ' + title : ''))
+    : (owner + ' · ' + (title || '登神长阶'));
+  const payload = {
+    name,
+    level: lv,
+    神位: godHead,
+    要素: cloneJson(norm.要素 || {}),
+    权能: cloneJson(norm.权能 || {}),
+    法则: cloneJson(norm.法则 || {}),
+    神国: { 名称: String(kingdom.名称 || ''), 描述: String(kingdom.描述 || '') },
+  };
+  if (owner) payload.owner = owner;
+  return payload;
 }
 
 function mvuItemToZaowu(kind, name, rawObj) {
@@ -6433,17 +6529,50 @@ function isMvuItemCollected(kind, payload, fpMap) {
   return !!(fps[kind] && fps[kind].has(payloadFingerprint(normalized)));
 }
 
-function extractMvuCollectibles(statData, fpMap) {
+function getAscensionLibraryFingerprints() {
+  const set = new Set();
+  try {
+    (readZaowuSync().library.ascension || []).forEach(e => set.add(payloadFingerprint(e.payload)));
+  } catch (e) { /* ignore when not in host */ }
+  return set;
+}
+
+function isMvuAscensionCollected(payload, fpSet) {
+  if (!checkAscensionLibraryPayload(payload)) return false;
+  const set = fpSet || getAscensionLibraryFingerprints();
+  return set.has(payloadFingerprint(normalizeAscensionLibraryPayload(payload)));
+}
+
+function mvuAscensionItem(owner, rawAsc, fpSet) {
+  const ascRaw = isPlainObject(rawAsc) || Array.isArray(rawAsc) ? rawAsc : {};
+  const payload = mvuAscensionLibraryPayload(owner.name, ascRaw, owner.level);
+  return {
+    kind: 'ascension',
+    ownerId: owner.id,
+    ownerName: owner.name,
+    level: payload.level,
+    name: payload.name,
+    raw: ascRaw,
+    payload,
+    hasContent: mvuAscensionHasContent(payload),
+    collected: isMvuAscensionCollected(payload, fpSet),
+  };
+}
+
+function extractMvuCollectibles(statData, opts) {
+  opts = opts || {};
   const sd = isPlainObject(statData) ? statData : {};
-  const hero = isPlainObject(sd.主角) ? sd.主角 : {};
   const rels = isPlainObject(sd.关系列表) ? sd.关系列表 : {};
-  const fps = fpMap || getCurrentLibraryFingerprints();
+  const owner = resolveMvuOwner(sd, opts.ownerId);
+  const src = mvuOwnerSource(sd, owner);
+  const fps = opts.fingerprints || getCurrentLibraryFingerprints();
+  const ascFps = opts.ascensionFingerprints || getAscensionLibraryFingerprints();
 
   const sourceMap = {
-    equipment: isPlainObject(hero.装备) ? hero.装备 : {},
-    item: isPlainObject(hero.背包) ? hero.背包 : {},
-    skill: isPlainObject(hero.技能) ? hero.技能 : {},
-    asset: isPlainObject(hero.资产) ? hero.资产 : {},
+    equipment: isPlainObject(src.装备) ? src.装备 : {},
+    item: isPlainObject(src.背包) ? src.背包 : {},
+    skill: isPlainObject(src.技能) ? src.技能 : {},
+    asset: isPlainObject(src.资产) ? src.资产 : {},
     partner: rels,
   };
 
@@ -6451,15 +6580,20 @@ function extractMvuCollectibles(statData, fpMap) {
   MVU_BOOKMARK_KINDS.forEach(kind => {
     out[kind] = Object.entries(sourceMap[kind]).map(([name, raw]) => {
       const payload = mvuItemToZaowu(kind, name, raw);
+      const isPartner = kind === 'partner';
       return {
         kind,
         name,
         raw,
         payload,
+        ownerId: isPartner ? MVU_HERO_OWNER_ID : owner.id,
+        ownerName: isPartner ? '关系列表' : owner.name,
         collected: isMvuItemCollected(kind, payload, fps),
       };
     });
   });
+  const ascRaw = mvuAscensionRawOf(src);
+  out.ascension = ascRaw ? [mvuAscensionItem(owner, ascRaw, ascFps)] : [];
   return out;
 }
 
@@ -6473,17 +6607,36 @@ async function collectMvuItemToZaowu(kind, name, rawObj) {
   return Object.assign({}, r, { payload, alreadyExists: r.ok && !r.added });
 }
 
-async function collectMvuCategoryAll(kind, statData) {
-  if (!MVU_BOOKMARK_KINDS.includes(kind)) return { ok: false, reason: '不支持的收藏类别：' + kind };
+/** 收藏主角 / NPC 的登神长阶到登神长阶独立收藏库 */
+async function collectMvuAscensionToLibrary(ownerName, rawAsc, level) {
+  const payload = mvuAscensionLibraryPayload(ownerName, rawAsc, level);
+  if (!mvuAscensionHasContent(payload)) {
+    return { ok: false, reason: '该登神长阶还没有要素 / 权能 / 法则 / 神位 / 神国内容，先让它开启并填好再收藏', payload };
+  }
+  if (typeof zaowuAddAscensionEntry !== 'function') return { ok: false, reason: '登神长阶收藏库未就绪', payload };
+  const r = await zaowuAddAscensionEntry(payload);
+  return Object.assign({}, r, { payload, alreadyExists: r.ok && !r.added });
+}
+
+async function collectMvuCategoryAll(kind, statData, ownerId) {
+  if (kind !== 'ascension' && !MVU_BOOKMARK_KINDS.includes(kind)) return { ok: false, reason: '不支持的收藏类别：' + kind };
   const status = zaowuStatus();
   if (!status.ok) return { ok: false, reason: status.reason };
-  const list = extractMvuCollectibles(statData)[kind] || [];
+  const list = extractMvuCollectibles(statData, { ownerId })[kind] || [];
   let added = 0;
   let skipped = 0;
   try {
     await updateZaowu(data => {
       added = 0;
       skipped = 0;
+      if (kind === 'ascension') {
+        list.forEach(item => {
+          if (!mvuAscensionHasContent(item.payload)) { skipped++; return; }
+          if (addAscensionToLibrary(data.library, item.payload)) added++;
+          else skipped++;
+        });
+        return;
+      }
       list.forEach(item => {
         if (!checkZaowuPayload(kind, item.payload)) { skipped++; return; }
         if (addPayloadToLibrary(data.library, kind, item.payload)) added++;
@@ -8486,6 +8639,9 @@ const FOE_MVU_STYLE_TEXT = `
 .foe-mvu-overlay .foe-button { border-color:var(--foe-sb-border, var(--theme-card-border, var(--foe-sb-accent, #d4af37))); background:var(--foe-sb-bg, var(--theme-card-bg, rgba(255,255,255,.04))); color:var(--foe-sb-text, var(--theme-text-primary, #eee)); }
 .foe-mvu-overlay .foe-button:hover:not(:disabled), .foe-mvu-overlay .foe-primary { background:var(--foe-sb-accent, var(--theme-tab-indicator, #d4af37)); color:var(--foe-sb-hover-text, var(--theme-window-bg, #18171d)); border-color:var(--foe-sb-accent, var(--theme-tab-indicator, #d4af37)); }
 .foe-mvu-tabs { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px; }
+.foe-mvu-owner-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
+.foe-mvu-owner-label { font-size:.84rem; color:var(--foe-sb-muted, var(--theme-text-muted, var(--text-light,#aaa))); }
+.foe-mvu-owner { flex:1 1 220px; min-width:0; max-width:100%; padding:6px 10px; border:1px solid var(--foe-sb-border, var(--theme-card-border, var(--border-color,#5b4b38))); border-radius:8px; background:var(--foe-sb-bg, var(--theme-surface-muted, rgba(255,255,255,.03))); color:var(--foe-sb-text, var(--theme-text-primary, var(--text-color,#eee))); font:inherit; font-size:.85rem; }
 .foe-mvu-tab { padding:6px 12px; border:1px solid var(--foe-sb-border, var(--theme-card-border, var(--border-color,#5b4b38))); border-radius:999px; background:var(--foe-sb-bg, var(--theme-surface-muted, rgba(255,255,255,.03))); color:var(--foe-sb-text, var(--theme-text-primary, var(--text-color,#eee))); font:inherit; font-size:.84rem; cursor:pointer; touch-action:manipulation; }
 .foe-mvu-tab.active { border-color:var(--foe-sb-accent, var(--theme-tab-indicator, #d4af37)); background:var(--foe-sb-accent, var(--theme-tab-indicator, #d4af37)); color:var(--foe-sb-hover-text, var(--theme-window-bg, #18171d)); font-weight:700; }
 .foe-mvu-card { display:flex; flex-direction:column; gap:6px; padding:10px 12px; margin-bottom:8px; border:1px solid var(--foe-sb-border, var(--theme-card-border, var(--border-color,#5b4b38))); border-radius:8px; background:var(--foe-sb-bg, var(--theme-card-bg, rgba(0,0,0,.22))); }
@@ -9919,6 +10075,7 @@ class MvuStatusBookmarkEnhancer {
     this.notice = notice;
     this.alive = true;
     this.activeKind = 'equipment';
+    this.activeOwner = 'hero';
     this.theme = null;
     this.themeScheduled = false;
     this.themeTimers = [];
@@ -9980,6 +10137,9 @@ class MvuStatusBookmarkEnhancer {
     else this.syncTheme();
     const statRes = typeof getCurrentStatData === 'function' ? getCurrentStatData(this.messageId) : { ok: false, reason: '无法读取状态栏数据' };
 
+    const ownerRow = foeEl(doc, 'div', 'foe-mvu-owner-row');
+    const ownerSel = doc.createElement('select');
+    ownerSel.className = 'foe-mvu-owner';
     const tabBar = foeEl(doc, 'div', 'foe-mvu-tabs');
     const batchRow = foeEl(doc, 'div', 'foe-export-row');
     const listWrap = foeEl(doc, 'div');
@@ -9990,14 +10150,50 @@ class MvuStatusBookmarkEnhancer {
       return;
     }
 
-    const labels = typeof ZAOWU_LABELS !== 'undefined'
-      ? ZAOWU_LABELS
-      : { equipment: '装备', item: '道具', skill: '技能', asset: '资产', partner: '伙伴' };
+    const labels = Object.assign(
+      { equipment: '装备', item: '道具', skill: '技能', asset: '资产', partner: '伙伴' },
+      typeof ZAOWU_LABELS !== 'undefined' ? ZAOWU_LABELS : {},
+      { ascension: '登神长阶' }
+    );
+    const tabKinds = typeof MVU_TAB_KINDS !== 'undefined'
+      ? MVU_TAB_KINDS
+      : ['equipment', 'item', 'skill', 'asset', 'ascension', 'partner'];
+    if (!tabKinds.includes(this.activeKind)) this.activeKind = tabKinds[0];
+
+    const owners = typeof mvuOwners === 'function'
+      ? mvuOwners(statRes.statData)
+      : [{ id: 'hero', name: '主角', label: '主角', isHero: true, level: 1 }];
+    if (!owners.length) owners.push({ id: 'hero', name: '主角', label: '主角', isHero: true, level: 1 });
+    if (!owners.some(o => o.id === this.activeOwner)) this.activeOwner = owners[0].id;
+
+    const ownerFor = () => owners.find(o => o.id === this.activeOwner) || owners[0];
+
+    const syncOwnerSelect = () => {
+      ownerSel.replaceChildren();
+      owners.forEach(o => {
+        const opt = doc.createElement('option');
+        opt.value = o.id;
+        opt.textContent = o.isHero ? '主角' : `${o.name}（NPC · Lv.${o.level || 1}）`;
+        if (o.id === this.activeOwner) opt.selected = true;
+        ownerSel.append(opt);
+      });
+    };
+
+    ownerSel.addEventListener('change', () => {
+      this.activeOwner = ownerSel.value || 'hero';
+      if (dlg.overlay.isConnected) renderBody();
+    });
+    ownerRow.append(foeEl(doc, 'span', 'foe-mvu-owner-label', '收藏对象'), ownerSel);
+
     const renderBody = () => {
       if (!dlg.overlay.isConnected) return;
-      const grouped = typeof extractMvuCollectibles === 'function' ? extractMvuCollectibles(statRes.statData) : {};
+      syncOwnerSelect();
+      const owner = ownerFor();
+      const grouped = typeof extractMvuCollectibles === 'function'
+        ? extractMvuCollectibles(statRes.statData, { ownerId: owner.id })
+        : {};
       tabBar.replaceChildren();
-      MVU_BOOKMARK_KINDS.forEach(kind => {
+      tabKinds.forEach(kind => {
         const arr = grouped[kind] || [];
         const b = foeBtn(doc, `${labels[kind] || kind}(${arr.length})`, () => {
           this.activeKind = kind;
@@ -10006,14 +10202,15 @@ class MvuStatusBookmarkEnhancer {
         tabBar.append(b);
       });
 
+      const isAsc = this.activeKind === 'ascension';
       const items = grouped[this.activeKind] || [];
       batchRow.replaceChildren();
       if (items.length) {
-        const uncollected = items.filter(x => !x.collected).length;
+        const uncollected = items.filter(x => !x.collected && (!isAsc || x.hasContent)).length;
         const allBtn = foeBtn(doc, uncollected ? `全部收藏${labels[this.activeKind]}（未藏 ${uncollected}）` : '本类已全部收藏', async () => {
           allBtn.disabled = true;
           try {
-            const r = await collectMvuCategoryAll(this.activeKind, statRes.statData);
+            const r = await collectMvuCategoryAll(this.activeKind, statRes.statData, owner.id);
             this.notice(r.ok ? `已收藏 ${r.added} 条${labels[this.activeKind]}（跳过重复 ${r.skipped} 条）` : r.reason, r.ok ? 'success' : 'error');
           } catch (e) {
             this.notice('批量收藏失败：' + String(e && e.message ? e.message : e), 'error');
@@ -10027,7 +10224,7 @@ class MvuStatusBookmarkEnhancer {
 
       listWrap.replaceChildren();
       if (!items.length) {
-        listWrap.append(foeEl(doc, 'div', 'foe-empty foe-muted', `当前状态栏没有可收藏的${labels[this.activeKind]}`));
+        listWrap.append(foeEl(doc, 'div', 'foe-empty foe-muted', `${owner.isHero ? '主角' : owner.name} 当前没有可收藏的${labels[this.activeKind]}`));
         return;
       }
       items.forEach(it => {
@@ -10035,35 +10232,45 @@ class MvuStatusBookmarkEnhancer {
         const card = foeEl(doc, 'div', 'foe-mvu-card');
         const head = foeEl(doc, 'div', 'foe-mvu-card-head');
         const title = foeEl(doc, 'div', 'foe-mvu-card-title', it.name);
-        const actBtn = foeBtn(doc, it.collected ? '✓ 已收藏' : '⭐ 收藏', async () => {
+        const blocked = isAsc && !it.hasContent;
+        const actBtn = foeBtn(doc, it.collected ? '✓ 已收藏' : (blocked ? '未开启' : '⭐ 收藏'), async () => {
           actBtn.disabled = true;
           try {
-            const r = await collectMvuItemToZaowu(this.activeKind, it.name, it.raw);
-            this.notice(r.ok ? (r.added ? `已收藏到「自定义${labels[this.activeKind]}」：${it.name}` : r.reason) : r.reason, r.ok ? (r.added ? 'success' : 'info') : 'error');
+            const r = isAsc
+              ? await collectMvuAscensionToLibrary(it.ownerName, it.raw, it.level)
+              : await collectMvuItemToZaowu(this.activeKind, it.name, it.raw);
+            const where = isAsc ? '登神长阶收藏库' : `「自定义${labels[this.activeKind]}」`;
+            this.notice(r.ok ? (r.added ? `已收藏到${where}：${it.name}` : r.reason) : r.reason, r.ok ? (r.added ? 'success' : 'info') : 'error');
           } catch (e) {
             this.notice('收藏失败：' + String(e && e.message ? e.message : e), 'error');
           } finally {
             renderBody();
           }
-        }, it.collected ? '' : 'foe-primary');
-        actBtn.disabled = !!it.collected;
+        }, it.collected || blocked ? '' : 'foe-primary');
+        actBtn.disabled = !!it.collected || blocked;
         head.append(title, actBtn);
 
-        const rarLabel = p.rarity ? (RARITY_CN[p.rarity] || p.rarity) : '';
-        const typeLabel = p.type || p.类型 || p.race || '';
-        const metaParts = [
-          rarLabel,
-          typeLabel,
-          p.cost != null ? (p.cost + ' 点') : '',
-          p.description || p.描述 || p.backgroundInfo || '',
-        ].filter(Boolean);
-        const meta = foeEl(doc, 'div', 'foe-mvu-card-meta', metaParts.join(' · '));
+        const metaParts = isAsc
+          ? [
+              `神位：${p.神位 || '未填'}`,
+              `法则 ${Object.keys(p.法则 || {}).length}`,
+              `要素 ${Object.keys(p.要素 || {}).length}`,
+              `权能 ${Object.keys(p.权能 || {}).length}`,
+              p.神国 && p.神国.名称 ? `神国：${p.神国.名称}` : '无神国',
+            ]
+          : [
+              p.rarity ? (RARITY_CN[p.rarity] || p.rarity) : '',
+              p.type || p.类型 || p.race || '',
+              p.cost != null ? (p.cost + ' 点') : '',
+              p.description || p.描述 || p.backgroundInfo || '',
+            ];
+        const meta = foeEl(doc, 'div', 'foe-mvu-card-meta', metaParts.filter(Boolean).join(' · '));
         card.append(head, meta);
         listWrap.append(card);
       });
     };
 
-    dlg.body.append(tabBar, batchRow, listWrap);
+    dlg.body.append(ownerRow, tabBar, batchRow, listWrap);
     dlg.footer.append(foeBtn(doc, '关闭', dlg.close));
     renderBody();
   }
@@ -12309,6 +12516,7 @@ const UI = {
     assembleKind: 'equipment',
     assembleSearch: '',
     mvuKind: 'equipment',
+    mvuOwner: 'hero',
     mvuStatData: null,
     mvuSource: '',
     presetSearch: '',
@@ -12754,7 +12962,9 @@ function buildPanelHtml() {
 
         <div class="do-card">
           <div class="do-cardtitle">从 MVU 状态栏收藏 <span class="do-tag" data-mvu-status>未读取</span></div>
-          <p class="do-hint">直接读取当前聊天 MVU 状态栏（<code>stat_data</code>）中的装备、道具、技能、资产与关系伙伴，一键收藏到自定义造物库。</p>
+          <p class="do-hint">读取当前聊天 MVU 状态栏（<code>stat_data</code>）：可切换「主角」或关系列表里的 NPC，收藏他/她的装备、道具、技能、资产与登神长阶；「伙伴」始终列出关系列表全部 NPC，可整只收藏。</p>
+          <label class="do-field"><span>收藏对象</span>
+            <select class="do-select" data-mvu-owner><option value="hero">主角</option></select></label>
           <div class="do-actions" style="margin-top:8px">
             <button class="do-btn primary" data-act="mvu-refresh">↻ 读取当前状态栏</button>
             <button class="do-btn" data-act="mvu-collect-all">⭐ 全部收藏本类</button>
@@ -12764,6 +12974,7 @@ function buildPanelHtml() {
             <button class="do-pill" data-mvu-kind="item">道具</button>
             <button class="do-pill" data-mvu-kind="skill">技能</button>
             <button class="do-pill" data-mvu-kind="asset">资产</button>
+            <button class="do-pill" data-mvu-kind="ascension">登神长阶</button>
             <button class="do-pill" data-mvu-kind="partner">伙伴</button>
           </div>
           <div class="do-list" data-mvu-list><p class="do-none">点击「读取当前状态栏」获取可收藏条目。</p></div>
@@ -14107,9 +14318,10 @@ function renderAscensionCard(rawAsc, level) {
 
       <div class="do-asc-lib" data-asc-lib>
         <div class="do-cardtitle" style="margin-top:12px">👑 登神长阶收藏库 <span class="do-tag" data-asc-lib-count>读取中…</span></div>
-        <p class="do-hint">把要素 / 权能 / 法则 / 神国 / 神位整套存起来，可载入编辑器，或直接拼入当前开局。</p>
+        <p class="do-hint">把要素 / 权能 / 法则 / 神国 / 神位整套存起来，可载入编辑器，或直接拼入当前开局；也可在「造物 → 从 MVU 状态栏收藏」切到主角或 NPC，收藏其当前登神长阶。</p>
         <div class="do-actions">
           <button class="do-btn primary" data-act="asc-lib-save">💾 收藏当前登神长阶</button>
+          <button class="do-btn ghost" data-act="asc-lib-save-chat">⭐ 收藏聊天中的主角登神长阶</button>
           <button class="do-btn ghost" data-act="asc-lib-new">＋ 新建空白</button>
           <button class="do-btn ghost" data-act="asc-lib-refresh">↻ 刷新收藏库</button>
         </div>
@@ -14216,7 +14428,7 @@ async function renderAscensionLibrary() {
     return `<div class="do-row do-asc-lib-row">
       <div class="do-row-main">
         <b>${esc(p.name || '登神长阶')}</b>
-        <span>神位：${esc(p.神位 || '未填')} · 法则 ${lawN} · 要素 ${elemN} · 权能 ${authN} · 神国：${esc(kingdom)}</span>
+        <span>${p.owner ? `来源：${esc(p.owner)} · ` : ''}神位：${esc(p.神位 || '未填')} · 法则 ${lawN} · 要素 ${elemN} · 权能 ${authN} · 神国：${esc(kingdom)}</span>
       </div>
       <div class="do-row-acts">
         <button class="do-mini" data-act="asc-lib-load" data-id="${esc(entry.id)}">载入编辑</button>
@@ -14969,6 +15181,11 @@ function renderForgePending() {
     </div>`;
 }
 
+function mvuKindLabel(kind) {
+  if (kind === 'ascension') return '登神长阶';
+  return (typeof ZAOWU_LABELS !== 'undefined' && ZAOWU_LABELS[kind]) || kind;
+}
+
 function renderMvuSection() {
   if (!UI.root) return;
   const stEl = UI.root.querySelector('[data-mvu-status]');
@@ -14984,18 +15201,36 @@ function renderMvuSection() {
   }
 
   const sd = UI.state.mvuStatData;
-  const grouped = (sd && typeof extractMvuCollectibles === 'function') ? extractMvuCollectibles(sd) : null;
-  const totalCount = grouped ? MVU_BOOKMARK_KINDS.reduce((s, k) => s + (grouped[k] || []).length, 0) : 0;
+  let owners = sd && typeof mvuOwners === 'function'
+    ? mvuOwners(sd)
+    : [{ id: 'hero', name: '主角', label: '主角', isHero: true, level: 1 }];
+  if (!owners.length) owners = [{ id: 'hero', name: '主角', label: '主角', isHero: true, level: 1 }];
+  if (!owners.some(o => o.id === UI.state.mvuOwner)) UI.state.mvuOwner = owners[0].id;
+  const owner = owners.find(o => o.id === UI.state.mvuOwner) || owners[0];
+
+  const ownerSel = UI.root.querySelector('[data-mvu-owner]');
+  if (ownerSel) {
+    ownerSel.innerHTML = owners.map(o => `<option value="${esc(o.id)}">${esc(o.isHero ? '主角' : o.name + '（NPC · Lv.' + (o.level || 1) + '）')}</option>`).join('');
+    ownerSel.value = owner.id;
+  }
+
+  const grouped = (sd && typeof extractMvuCollectibles === 'function')
+    ? extractMvuCollectibles(sd, { ownerId: owner.id })
+    : null;
+  const kinds = typeof MVU_TAB_KINDS !== 'undefined' ? MVU_TAB_KINDS : ['equipment', 'item', 'skill', 'asset', 'ascension', 'partner'];
+  const totalCount = grouped ? kinds.reduce((s, k) => s + (grouped[k] || []).length, 0) : 0;
 
   if (stEl) {
-    stEl.textContent = sd ? `已读取 (${UI.state.mvuSource || 'MVU'}) · 共 ${totalCount} 项` : '未检测到状态栏变量';
+    stEl.textContent = sd
+      ? `已读取 (${UI.state.mvuSource || 'MVU'}) · ${owner.isHero ? '主角' : owner.name} · 共 ${totalCount} 项`
+      : '未检测到状态栏变量';
   }
 
   UI.root.querySelectorAll('[data-mvu-kind]').forEach(btn => {
     const k = btn.dataset.mvuKind;
     const cnt = grouped && grouped[k] ? grouped[k].length : 0;
     btn.classList.toggle('on', k === UI.state.mvuKind);
-    btn.textContent = `${ZAOWU_LABELS[k] || k}(${cnt})`;
+    btn.textContent = `${mvuKindLabel(k)}(${cnt})`;
   });
 
   if (!sd || !grouped) {
@@ -15004,6 +15239,35 @@ function renderMvuSection() {
   }
 
   const items = grouped[UI.state.mvuKind] || [];
+  if (UI.state.mvuKind === 'ascension') {
+    listEl.innerHTML = items.length
+      ? items.map(it => {
+        const p = it.payload || {};
+        const lawN = Object.keys(p.法则 || {}).length;
+        const elemN = Object.keys(p.要素 || {}).length;
+        const authN = Object.keys(p.权能 || {}).length;
+        const kingdom = p.神国 && p.神国.名称 ? p.神国.名称 : '无神国';
+        const dis = it.collected || !it.hasContent;
+        const btnText = it.collected ? '✓ 已收藏' : (it.hasContent ? '⭐ 收藏登神长阶' : '未开启 · 暂无可收藏内容');
+        return `
+          <div class="do-zw-card">
+            <div class="do-zw-head">
+              <b class="do-zw-title">${esc(it.name)}</b>
+              <div class="do-zw-badges">
+                <em class="do-badge do-badge-custom">${esc(it.ownerName || '主角')}</em>
+                <em class="do-badge do-badge-dlc">Lv.${Number(it.level) || 1}</em>
+              </div>
+            </div>
+            <div class="do-zw-desc">神位：${esc(p.神位 || '未填')} · 法则 ${lawN} · 要素 ${elemN} · 权能 ${authN} · 神国：${esc(kingdom)}</div>
+            <div class="do-zw-acts">
+              <button class="do-mini ${dis ? '' : 'primary'}" data-act="mvu-collect" data-kind="ascension" data-owner="${esc(it.ownerId)}" data-name="${esc(it.name)}"${dis ? ' disabled' : ''}>${btnText}</button>
+            </div>
+          </div>`;
+      }).join('')
+      : `<p class="do-none">${owner.isHero ? '主角' : owner.name} 的登神长阶还不可读取；Lv.13+ 或已开启并填好内容后即可收藏。</p>`;
+    return;
+  }
+
   listEl.innerHTML = items.length
     ? items.map(it => {
       const p = it.payload || {};
@@ -15022,11 +15286,11 @@ function renderMvuSection() {
           </div>
           ${desc ? `<div class="do-zw-desc">${esc(desc)}</div>` : ''}
           <div class="do-zw-acts">
-            <button class="do-mini ${it.collected ? '' : 'primary'}" data-act="mvu-collect" data-kind="${esc(UI.state.mvuKind)}" data-name="${esc(it.name)}"${it.collected ? ' disabled' : ''}>${it.collected ? '✓ 已在造物库' : '⭐ 收藏到造物库'}</button>
+            <button class="do-mini ${it.collected ? '' : 'primary'}" data-act="mvu-collect" data-kind="${esc(UI.state.mvuKind)}" data-owner="${esc(it.ownerId)}" data-name="${esc(it.name)}"${it.collected ? ' disabled' : ''}>${it.collected ? '✓ 已在造物库' : '⭐ 收藏到造物库'}</button>
           </div>
         </div>`;
     }).join('')
-    : `<p class="do-none">当前状态栏没有可收藏的${ZAOWU_LABELS[UI.state.mvuKind] || ''}。</p>`;
+    : `<p class="do-none">${owner.isHero ? '主角' : owner.name} 当前没有可收藏的${mvuKindLabel(UI.state.mvuKind)}${UI.state.mvuKind === 'partner' ? '（伙伴始终读取关系列表）' : ''}。</p>`;
 }
 
 async function renderZaowuSubTab() {
@@ -15612,10 +15876,19 @@ async function onAction(act, el) {
     case 'mvu-collect': {
       const kind = el && el.dataset.kind;
       const name = el && el.dataset.name;
+      const ownerId = (el && el.dataset.owner) || UI.state.mvuOwner;
       const sd = UI.state.mvuStatData;
       if (!sd) { toast('请先读取状态栏'); break; }
-      const item = (extractMvuCollectibles(sd)[kind] || []).find(x => x.name === name);
+      const item = (extractMvuCollectibles(sd, { ownerId })[kind] || []).find(x => x.name === name);
       if (!item) { toast('找不到该条目'); break; }
+      if (kind === 'ascension') {
+        const r = await collectMvuAscensionToLibrary(item.ownerName, item.raw, item.level);
+        toast(r.ok
+          ? (r.added ? `已收藏${item.ownerName === '主角' ? '主角' : item.ownerName}的登神长阶「${r.payload.name}」` : (r.reason || '收藏库已有相同的登神长阶'))
+          : r.reason, 3800);
+        runUiAsync(renderZaowuSubTab());
+        break;
+      }
       const r = await collectMvuItemToZaowu(kind, item.name, item.raw);
       toast(r.ok ? (r.added ? `已收藏到「自定义${ZAOWU_LABELS[kind]}」：${item.name}` : r.reason) : r.reason, 2800);
       runUiAsync(renderZaowuSubTab());
@@ -15624,8 +15897,12 @@ async function onAction(act, el) {
     case 'mvu-collect-all': {
       const sd = UI.state.mvuStatData;
       if (!sd) { toast('请先读取状态栏'); break; }
-      const r = await collectMvuCategoryAll(UI.state.mvuKind, sd);
-      toast(r.ok ? `已收藏 ${r.added} 条（跳过重复 ${r.skipped} 条）` : r.reason, 3000);
+      const r = await collectMvuCategoryAll(UI.state.mvuKind, sd, UI.state.mvuOwner);
+      toast(r.ok
+        ? (UI.state.mvuKind === 'ascension'
+          ? (r.added ? `已收藏登神长阶${r.added}条（跳过 ${r.skipped} 条）` : `没有可收藏的登神长阶（跳过 ${r.skipped} 条）`)
+          : `已收藏 ${r.added} 条（跳过重复 ${r.skipped} 条）`)
+        : r.reason, 3000);
       runUiAsync(renderZaowuSubTab());
       break;
     }
@@ -15881,6 +16158,20 @@ async function onAction(act, el) {
         : { ok: false, reason: '收藏库未就绪' };
       toast(r.ok
         ? (r.added ? `已收藏登神长阶「${payload.name}」` : (r.reason || '收藏库已有相同的登神长阶'))
+        : ('收藏失败：' + r.reason), 3800);
+      if (r.ok) await renderAscensionLibrary();
+      break;
+    }
+    case 'asc-lib-save-chat': {
+      const stat = typeof getCurrentStatData === 'function' ? getCurrentStatData() : { ok: false, reason: '不支持读取状态栏' };
+      if (!stat.ok || !stat.statData) { toast(stat.reason || '当前聊天未检测到状态栏变量', 3400); break; }
+      const hero = (stat.statData && stat.statData.主角) || {};
+      const rawAsc = hero.登神长阶 !== undefined ? hero.登神长阶 : hero.stairway;
+      const r = typeof collectMvuAscensionToLibrary === 'function'
+        ? await collectMvuAscensionToLibrary('主角', rawAsc, hero.等级)
+        : { ok: false, reason: '收藏库未就绪' };
+      toast(r.ok
+        ? (r.added ? `已收藏聊天中主角的登神长阶「${r.payload.name}」` : (r.reason || '收藏库已有相同的登神长阶'))
         : ('收藏失败：' + r.reason), 3800);
       if (r.ok) await renderAscensionLibrary();
       break;
@@ -16403,6 +16694,11 @@ function mountUI() {
       syncForgeRarityOptions();
       return;
     }
+    if (ev.target.matches('[data-mvu-owner]')) {
+      UI.state.mvuOwner = ev.target.value || 'hero';
+      renderMvuSection();
+      return;
+    }
     if (ev.target.matches('[data-geo-level]')) {
       handleGeoCascadeChange(ev.target);
       return;
@@ -16916,10 +17212,14 @@ const DestinyOpening = {
     },
     mvu: {
       statData: getCurrentStatData,
+      owners: mvuOwners,
       list: extractMvuCollectibles,
       collect: collectMvuItemToZaowu,
       collectCategory: collectMvuCategoryAll,
+      ascensionPayload: mvuAscensionLibraryPayload,
+      collectAscension: collectMvuAscensionToLibrary,
       isCollected: isMvuItemCollected,
+      isAscensionCollected: isMvuAscensionCollected,
       toZaowu: mvuItemToZaowu,
     },
   },
