@@ -1,5 +1,5 @@
 /* =============================================================
- * 命定开局生成器 / Destiny Opening Forge v2.8.0
+ * 命定开局生成器 / Destiny Opening Forge v2.9.0
  * 世界观：命定之诗与黄昏之歌 v4.3（复兴纪元 488 · 阿斯塔利亚）
  *
  * 扩展用法：整个文件夹放进
@@ -21,7 +21,7 @@
  * 《核心数值总表》《品质效果限定规则》《经济价格指南》
  * ============================================================= */
 
-const VERSION = '2.8.0';
+const VERSION = '2.9.0';
 
 /* 原生自定义开局 1.2.5 同品质最低档转生点消耗与默认资源基址 */
 const CUSTOM_START_DEFAULT_ASSET_BASE = 'https://cdn.poem-of-destiny.com/assets/1.2.5/frontend';
@@ -5990,9 +5990,81 @@ async function zaowuUpdateLibraryEntry(kind, id, payload) {
   }
 }
 
-/* ---------- 登神长阶独立收藏库 ---------- */
+/* ---------- 登神长阶独立收藏库（整套 + 单件部件） ---------- */
+const ASCENSION_PART_KINDS = ['element', 'authority', 'law', 'kingdom', 'godhead'];
+const ASCENSION_PART_LABELS = { element: '要素', authority: '权能', law: '法则', kingdom: '神国', godhead: '神位' };
+const ASCENSION_PART_SLOTS = { element: '要素', authority: '权能', law: '法则' };
+const ASCENSION_SLOT_PARTS = { 要素: 'element', 权能: 'authority', 法则: 'law' };
+
+function ascensionPartLabel(part) {
+  return ASCENSION_PART_LABELS[part] || '登神长阶';
+}
+
+function normalizeAscensionPartPayload(raw) {
+  const src = isPlainObject(raw) ? raw : {};
+  const part = ASCENSION_PART_KINDS.includes(src.part) ? src.part : '';
+  if (!part) return null;
+  const owner = String(src.owner || '').trim();
+  let out;
+  if (part === 'kingdom') {
+    const kingdom = isPlainObject(src.kingdom)
+      ? src.kingdom
+      : { 名称: String(src.名称 || ''), 描述: String(src.描述 || '') };
+    const 名称 = String(kingdom.名称 || '');
+    const 描述 = String(kingdom.描述 || '');
+    out = {
+      part,
+      name: String(src.name || ('神国 · ' + (名称 || '未命名'))).trim(),
+      kingdom: { 名称, 描述 },
+    };
+  } else if (part === 'godhead') {
+    const godhead = String(src.godhead || src.神位 || '').trim();
+    out = {
+      part,
+      name: String(src.name || ('神位 · ' + (godhead || '未命名'))).trim(),
+      godhead,
+    };
+  } else {
+    const abilityName = String(src.abilityName || src.ability || src.名称 || '').trim();
+    const rawEntries = isPlainObject(src.entries) ? src.entries : (isPlainObject(src.效果) ? src.效果 : {});
+    const entries = {};
+    Object.entries(rawEntries).forEach(([k, v]) => {
+      const key = String(k || '').trim();
+      if (!key || FORBIDDEN_OBJ_KEYS.has(key)) return;
+      entries[key] = v == null ? '' : (typeof v === 'string' ? v : JSON.stringify(v));
+    });
+    out = {
+      part,
+      name: String(src.name || (ascensionPartLabel(part) + ' · ' + (abilityName || '未命名'))).trim(),
+      abilityName,
+      entries,
+    };
+  }
+  if (owner) out.owner = owner;
+  return out;
+}
+
+function checkAscensionPartPayload(p) {
+  if (!isPlainObject(p) || !ASCENSION_PART_KINDS.includes(p.part) || !STR(p.name)) return false;
+  if (p.part === 'kingdom') {
+    return isPlainObject(p.kingdom)
+      && typeof p.kingdom.名称 === 'string' && typeof p.kingdom.描述 === 'string'
+      && !!(p.kingdom.名称 || p.kingdom.描述);
+  }
+  if (p.part === 'godhead') return typeof p.godhead === 'string' && !!p.godhead.trim();
+  return STR(p.abilityName)
+    && isPlainObject(p.entries)
+    && Object.keys(p.entries).length > 0
+    && Object.values(p.entries).every(v => typeof v === 'string');
+}
+
+function checkAscensionEntryPayload(p) {
+  return checkAscensionLibraryPayload(p) || checkAscensionPartPayload(p);
+}
+
 function normalizeAscensionLibraryPayload(raw) {
   const src = isPlainObject(raw) ? raw : {};
+  if (ASCENSION_PART_KINDS.includes(src.part)) return normalizeAscensionPartPayload(src);
   const rawAsc = isPlainObject(src.登神长阶) ? src.登神长阶 : src;
   const level = Math.max(1, Math.min(25, Number(src.level) || 25));
   const asc = typeof normalizeAscension === 'function'
@@ -6026,11 +6098,14 @@ function addAscensionToLibrary(library, payload) {
   if (!isPlainObject(library)) return false;
   if (!Array.isArray(library.ascension)) library.ascension = [];
   const p = normalizeAscensionLibraryPayload(payload);
-  if (!checkAscensionLibraryPayload(p)) return false;
+  if (!checkAscensionEntryPayload(p)) return false;
   const fp = payloadFingerprint(p);
   if (library.ascension.some(e => payloadFingerprint(e.payload) === fp)) return false;
+  const idSeed = p.part
+    ? ('ascension-part:' + p.part + ':' + p.name + ':' + (p.abilityName || p.godhead || (p.kingdom && p.kingdom.名称) || ''))
+    : ('ascension:' + p.name + ':' + p.神位);
   library.ascension.unshift({
-    id: uid('ascension:' + p.name + ':' + p.神位),
+    id: uid(idSeed),
     payload: cloneJson(p),
     updatedAt: new Date().toISOString(),
   });
@@ -6048,7 +6123,12 @@ async function zaowuListAscensionLibrary() {
 
 async function zaowuAddAscensionEntry(raw) {
   const p = normalizeAscensionLibraryPayload(raw);
-  if (!checkAscensionLibraryPayload(p)) return { ok: false, reason: '登神长阶字段不完整（需要要素/权能/法则/神国/神位）' };
+  if (!checkAscensionEntryPayload(p)) {
+    return {
+      ok: false,
+      reason: p && p.part ? '登神长阶部件字段不完整' : '登神长阶字段不完整（需要要素/权能/法则/神国/神位）',
+    };
+  }
   try {
     let added = false;
     let entry = null;
@@ -6060,7 +6140,9 @@ async function zaowuAddAscensionEntry(raw) {
       }
       if (!added && before === (data.library.ascension || []).length) entry = null;
     });
-    return added ? { ok: true, added: true, entry } : { ok: true, added: false, reason: '收藏库已有相同的登神长阶' };
+    return added
+      ? { ok: true, added: true, entry }
+      : { ok: true, added: false, reason: p.part ? '收藏库已有相同的登神长阶部件' : '收藏库已有相同的登神长阶' };
   } catch (e) {
     return { ok: false, reason: e && e.message ? e.message : String(e) };
   }
@@ -6068,7 +6150,7 @@ async function zaowuAddAscensionEntry(raw) {
 
 async function zaowuUpdateAscensionEntry(id, raw) {
   const p = normalizeAscensionLibraryPayload(raw);
-  if (!checkAscensionLibraryPayload(p)) return { ok: false, reason: '登神长阶字段不完整' };
+  if (!checkAscensionEntryPayload(p)) return { ok: false, reason: '登神长阶字段不完整' };
   try {
     let updated = false;
     await updateZaowu(data => {
@@ -6097,6 +6179,90 @@ async function zaowuRemoveAscensionEntry(id) {
   } catch (e) {
     return { ok: false, reason: e && e.message ? e.message : String(e) };
   }
+}
+
+/** 从整套登神长阶里拆出可单独收藏的部件（要素 / 权能 / 法则 / 神国 / 神位） */
+function ascensionPartEntries(full, ownerName) {
+  const src = isPlainObject(full) ? full : {};
+  const owner = ownerName && String(ownerName).trim() !== '主角' ? String(ownerName).trim() : '';
+  const out = [];
+  const pushPart = raw => {
+    const payload = normalizeAscensionPartPayload(raw);
+    if (!checkAscensionPartPayload(payload)) return;
+    out.push({
+      part: payload.part,
+      label: ascensionPartLabel(payload.part),
+      title: payload.part === 'kingdom'
+        ? (payload.kingdom.名称 || '神国')
+        : (payload.part === 'godhead' ? payload.godhead : payload.abilityName),
+      value: payload.part === 'kingdom'
+        ? cloneJson(payload.kingdom)
+        : (payload.part === 'godhead' ? payload.godhead : { abilityName: payload.abilityName, entries: cloneJson(payload.entries) }),
+      payload,
+    });
+  };
+  ['要素', '权能', '法则'].forEach(slot => {
+    Object.entries(src[slot] || {}).forEach(([abilityName, entries]) => {
+      const raw = { part: ASCENSION_SLOT_PARTS[slot], abilityName, entries };
+      if (owner) raw.owner = owner;
+      pushPart(raw);
+    });
+  });
+  if (isPlainObject(src.神国) && (src.神国.名称 || src.神国.描述)) {
+    const raw = { part: 'kingdom', kingdom: src.神国 };
+    if (owner) raw.owner = owner;
+    pushPart(raw);
+  }
+  if (src.神位) {
+    const raw = { part: 'godhead', godhead: src.神位 };
+    if (owner) raw.owner = owner;
+    pushPart(raw);
+  }
+  return out;
+}
+
+/** 单独收藏一个部件；ownerName 传「主角」时按主角部件保存（不写来源） */
+async function collectAscensionPartToLibrary(ownerName, part, value, opts) {
+  if (!ASCENSION_PART_KINDS.includes(part)) return { ok: false, reason: '不支持的登神长阶部件：' + part };
+  const owner = ownerName && String(ownerName).trim() !== '主角' ? String(ownerName).trim() : '';
+  let raw;
+  if (part === 'kingdom') raw = { part, kingdom: isPlainObject(value) ? value : {} };
+  else if (part === 'godhead') raw = { part, godhead: String(value || '') };
+  else raw = { part, abilityName: String((value && value.abilityName) || ''), entries: (value && value.entries) || {} };
+  if (owner) raw.owner = owner;
+  const payload = normalizeAscensionPartPayload(raw);
+  if (!checkAscensionPartPayload(payload)) return { ok: false, reason: '登神长阶部件内容不完整', payload };
+  const r = await zaowuAddAscensionEntry(payload);
+  return Object.assign({}, r, { payload, alreadyExists: r.ok && !r.added });
+}
+
+/** 把收藏的单个部件拼入当前开局：要素/权能/法则追加或覆盖同名能力，神国/神位直接替换 */
+function applyAscensionPartToBundle(bundle, part, payload) {
+  const b = bundle && bundle.hero ? bundle : null;
+  if (!b) return { ok: false, reason: '当前开局数据未初始化' };
+  if (!ASCENSION_PART_KINDS.includes(part) || !isPlainObject(payload)) return { ok: false, reason: '部件类型不支持' };
+  const level = Number(b.hero.level) || 1;
+  const asc = typeof normalizeAscension === 'function'
+    ? normalizeAscension(b.hero.登神长阶, level)
+    : { 是否开启: true, 要素: {}, 权能: {}, 法则: {}, 神位: '', 神国: { 名称: '', 描述: '' } };
+  if (part === 'kingdom') {
+    const k = isPlainObject(payload.kingdom) ? payload.kingdom : {};
+    asc.神国 = { 名称: String(k.名称 || ''), 描述: String(k.描述 || '') };
+  } else if (part === 'godhead') {
+    asc.神位 = String(payload.godhead || '');
+  } else {
+    const slot = ASCENSION_PART_SLOTS[part];
+    const abilityName = String(payload.abilityName || '').trim();
+    if (!slot || !abilityName) return { ok: false, reason: '部件缺少能力名' };
+    asc[slot] = Object.assign({}, asc[slot] || {}, { [abilityName]: cloneJson(payload.entries || {}) });
+  }
+  asc.是否开启 = true;
+  b.hero.登神长阶 = normalizeAscension(asc, level);
+  if (typeof ascensionToCustomStartStairway === 'function') {
+    b.hero.stairway = ascensionToCustomStartStairway(b.hero.登神长阶, level);
+  }
+  if (typeof recalcHero === 'function') recalcHero(b);
+  return { ok: true, bundle: b, part, name: payload.name || '' };
 }
 
 /* ---------- 4. 开局 → 命定造物 payload（统一归一化路径） ---------- */
@@ -8648,6 +8814,10 @@ const FOE_MVU_STYLE_TEXT = `
 .foe-mvu-card-head { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
 .foe-mvu-card-title { font-weight:700; color:var(--foe-sb-accent, var(--theme-tab-indicator, var(--theme-text-primary, #f3d778))); font-size:.95rem; overflow-wrap:anywhere; }
 .foe-mvu-card-meta { font-size:.82rem; color:var(--foe-sb-muted, var(--theme-text-muted, var(--theme-text-secondary, var(--text-light,#bbb)))); line-height:1.5; overflow-wrap:anywhere; }
+.foe-mvu-parts { display:flex; flex-direction:column; gap:4px; margin-top:4px; padding-top:6px; border-top:1px dashed var(--foe-sb-border, var(--theme-card-border, var(--border-color,#5b4b38))); }
+.foe-mvu-part-row { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:.82rem; color:var(--foe-sb-text, var(--theme-text-primary, var(--text-color,#eee))); }
+.foe-mvu-part-name { min-width:0; overflow-wrap:anywhere; }
+.foe-mvu-parts .foe-button { min-height:26px; padding:3px 9px; font-size:.78rem; }
 @media (max-width:768px) {
   .foe-overlay { padding:8px; }
   .foe-dialog { max-height:95vh; width:96vw; }
@@ -10266,6 +10436,47 @@ class MvuStatusBookmarkEnhancer {
             ];
         const meta = foeEl(doc, 'div', 'foe-mvu-card-meta', metaParts.filter(Boolean).join(' · '));
         card.append(head, meta);
+        if (isAsc) {
+          const parts = typeof ascensionPartEntries === 'function' ? ascensionPartEntries(p, it.ownerName) : [];
+          if (parts.length) {
+            const partList = foeEl(doc, 'div', 'foe-mvu-parts');
+            parts.forEach(pt => {
+              const row = foeEl(doc, 'div', 'foe-mvu-part-row');
+              const name = foeEl(doc, 'span', 'foe-mvu-part-name', `${pt.label} · ${pt.title}`);
+              const partBtn = foeBtn(doc, '⭐ 收藏', async () => {
+                partBtn.disabled = true;
+                try {
+                  const r = await collectAscensionPartToLibrary(it.ownerName, pt.part, pt.value, { level: it.level });
+                  this.notice(r.ok ? (r.added ? `已单独收藏${pt.label}「${pt.payload.name}」` : r.reason) : r.reason, r.ok ? (r.added ? 'success' : 'info') : 'error');
+                } catch (e) {
+                  this.notice('收藏失败：' + String(e && e.message ? e.message : e), 'error');
+                } finally {
+                  renderBody();
+                }
+              }, 'foe-primary');
+              row.append(name, partBtn);
+              partList.append(row);
+            });
+            card.append(partList);
+            const bulkBtn = foeBtn(doc, `⭐ 拆件全部收藏（${parts.length}）`, async () => {
+              bulkBtn.disabled = true;
+              let added = 0;
+              let skipped = 0;
+              try {
+                for (const pt of parts) {
+                  const r = await collectAscensionPartToLibrary(it.ownerName, pt.part, pt.value, { level: it.level });
+                  if (r.ok && r.added) added++; else skipped++;
+                }
+                this.notice(`已拆件收藏 ${added} 条（跳过重复 ${skipped} 条）`, 'success');
+              } catch (e) {
+                this.notice('拆件收藏失败：' + String(e && e.message ? e.message : e), 'error');
+              } finally {
+                renderBody();
+              }
+            });
+            card.append(bulkBtn);
+          }
+        }
         listWrap.append(card);
       });
     };
@@ -12517,6 +12728,7 @@ const UI = {
     assembleSearch: '',
     mvuKind: 'equipment',
     mvuOwner: 'hero',
+    ascLibKind: 'all',
     mvuStatData: null,
     mvuSource: '',
     presetSearch: '',
@@ -14253,6 +14465,7 @@ function ascRowHtml(slot, abName, effMap) {
   return `<div class="do-asc-row" data-asc-slot="${esc(slot)}">
     <input class="do-input" data-asc-name value="${esc(abName || '')}" placeholder="名称" spellcheck="false">
     <textarea class="do-input" data-asc-effects rows="2" placeholder="词条名: 效果说明（每行一条，自动存为纯字符串）" spellcheck="false">${esc(formatAscensionEffectsText(effMap))}</textarea>
+    <button class="do-mini" data-act="asc-part-save" data-asc-slot="${esc(slot)}" title="单独收藏这条${esc(slot)}">⭐</button>
     <button class="do-mini danger" data-act="asc-del" title="移除">✕</button>
   </div>`;
 }
@@ -14311,6 +14524,10 @@ function renderAscensionCard(rawAsc, level) {
         </div>
         <label class="do-field" style="margin-top:6px"><span>神国描述</span>
           <textarea class="do-input" rows="2" data-asc="神国.描述" placeholder="神国边界、法则规则与环境说明" spellcheck="false">${esc((asc.神国 && asc.神国.描述) || '')}</textarea></label>
+        <div class="do-actions" style="margin-top:6px">
+          <button class="do-btn ghost" data-act="asc-part-save-godhead">⭐ 单独收藏神位</button>
+          <button class="do-btn ghost" data-act="asc-part-save-kingdom">⭐ 单独收藏神国</button>
+        </div>
       </div>
       ${ascSlotHtml('要素', '要素', asc.要素)}
       ${ascSlotHtml('权能', '权能', asc.权能)}
@@ -14318,7 +14535,16 @@ function renderAscensionCard(rawAsc, level) {
 
       <div class="do-asc-lib" data-asc-lib>
         <div class="do-cardtitle" style="margin-top:12px">👑 登神长阶收藏库 <span class="do-tag" data-asc-lib-count>读取中…</span></div>
-        <p class="do-hint">把要素 / 权能 / 法则 / 神国 / 神位整套存起来，可载入编辑器，或直接拼入当前开局；也可在「造物 → 从 MVU 状态栏收藏」切到主角或 NPC，收藏其当前登神长阶。</p>
+        <p class="do-hint">整套收藏用于载入 / 拼入完整登神长阶；点每条要素 / 权能 / 法则右侧的 ⭐，或下方「收藏神位 / 收藏神国」，可把单个部件单独存进收藏库，之后按部件拼入，不会覆盖其它内容。</p>
+        <div class="do-pillbar" data-asc-lib-kindbar>
+          <button class="do-pill on" data-asc-lib-kind="all">全部</button>
+          <button class="do-pill" data-asc-lib-kind="full">整套</button>
+          <button class="do-pill" data-asc-lib-kind="element">要素</button>
+          <button class="do-pill" data-asc-lib-kind="authority">权能</button>
+          <button class="do-pill" data-asc-lib-kind="law">法则</button>
+          <button class="do-pill" data-asc-lib-kind="kingdom">神国</button>
+          <button class="do-pill" data-asc-lib-kind="godhead">神位</button>
+        </div>
         <div class="do-actions">
           <button class="do-btn primary" data-act="asc-lib-save">💾 收藏当前登神长阶</button>
           <button class="do-btn ghost" data-act="asc-lib-save-chat">⭐ 收藏聊天中的主角登神长阶</button>
@@ -14410,17 +14636,53 @@ async function renderAscensionLibrary() {
     ? await zaowuListAscensionLibrary()
     : { ok: false, reason: '收藏库未就绪', entries: [] };
   const entries = res.entries || [];
-  if (countTag) countTag.textContent = `${entries.length} 条`;
+  const kindOf = entry => {
+    const p = entry && entry.payload ? entry.payload : {};
+    return p.part || 'full';
+  };
+  const kind = UI.state.ascLibKind || 'all';
+  const fullN = entries.filter(e => kindOf(e) === 'full').length;
+  const partN = entries.length - fullN;
+  if (countTag) countTag.textContent = `${entries.length} 条（整套 ${fullN} / 部件 ${partN}）`;
+  UI.root.querySelectorAll('[data-asc-lib-kind]').forEach(btn => {
+    btn.classList.toggle('on', btn.dataset.ascLibKind === kind);
+  });
   if (!res.ok) {
     host.innerHTML = `<p class="do-none">${esc(res.reason || '读取收藏库失败')}</p>`;
     return;
   }
   if (!entries.length) {
-    host.innerHTML = '<p class="do-none">还没有收藏。填好上方的要素/权能/法则/神国/神位后，点「收藏当前登神长阶」。</p>';
+    host.innerHTML = '<p class="do-none">还没有收藏。整套可点「收藏当前登神长阶」；单个要素 / 权能 / 法则点对应行的 ⭐，神位 / 神国点下方对应按钮。</p>';
     return;
   }
-  host.innerHTML = entries.map(entry => {
+  const filtered = kind === 'all' ? entries : entries.filter(e => kindOf(e) === kind);
+  if (!filtered.length) {
+    host.innerHTML = `<p class="do-none">该分类还没有收藏。${kind === 'full' ? '整套可用「收藏当前登神长阶」保存。' : '到上方对应行或按钮点 ⭐ 即可单独收藏。'}</p>`;
+    return;
+  }
+  host.innerHTML = filtered.map(entry => {
     const p = entry.payload || {};
+    if (p.part) {
+      const label = typeof ascensionPartLabel === 'function' ? ascensionPartLabel(p.part) : p.part;
+      let detail = '';
+      if (p.part === 'kingdom') {
+        detail = `神国：${p.kingdom && p.kingdom.名称 ? p.kingdom.名称 : '未命名'}${p.kingdom && p.kingdom.描述 ? ' · ' + p.kingdom.描述 : ''}`;
+      } else if (p.part === 'godhead') {
+        detail = `神位：${p.godhead || '未填'}`;
+      } else {
+        detail = `能力：${p.abilityName || '未命名'} · ${Object.entries(p.entries || {}).map(([k, v]) => k + ': ' + v).join('；')}`;
+      }
+      return `<div class="do-row do-asc-lib-row">
+        <div class="do-row-main">
+          <b>${esc(p.name || label)}</b>
+          <span><em class="do-badge do-badge-custom">${esc(label)}</em>${p.owner ? ` 来源：${esc(p.owner)} ·` : ''} ${esc(detail)}</span>
+        </div>
+        <div class="do-row-acts">
+          <button class="do-mini primary" data-act="asc-lib-apply-part" data-id="${esc(entry.id)}">＋ 拼入${esc(label)}</button>
+          <button class="do-mini danger" data-act="asc-lib-del" data-id="${esc(entry.id)}">删除</button>
+        </div>
+      </div>`;
+    }
     const lawN = Object.keys(p.法则 || {}).length;
     const elemN = Object.keys(p.要素 || {}).length;
     const authN = Object.keys(p.权能 || {}).length;
@@ -14428,7 +14690,7 @@ async function renderAscensionLibrary() {
     return `<div class="do-row do-asc-lib-row">
       <div class="do-row-main">
         <b>${esc(p.name || '登神长阶')}</b>
-        <span>${p.owner ? `来源：${esc(p.owner)} · ` : ''}神位：${esc(p.神位 || '未填')} · 法则 ${lawN} · 要素 ${elemN} · 权能 ${authN} · 神国：${esc(kingdom)}</span>
+        <span><em class="do-badge do-badge-base">整套</em>${p.owner ? ` 来源：${esc(p.owner)} ·` : ''} 神位：${esc(p.神位 || '未填')} · 法则 ${lawN} · 要素 ${elemN} · 权能 ${authN} · 神国：${esc(kingdom)}</span>
       </div>
       <div class="do-row-acts">
         <button class="do-mini" data-act="asc-lib-load" data-id="${esc(entry.id)}">载入编辑</button>
@@ -15248,7 +15510,20 @@ function renderMvuSection() {
         const authN = Object.keys(p.权能 || {}).length;
         const kingdom = p.神国 && p.神国.名称 ? p.神国.名称 : '无神国';
         const dis = it.collected || !it.hasContent;
-        const btnText = it.collected ? '✓ 已收藏' : (it.hasContent ? '⭐ 收藏登神长阶' : '未开启 · 暂无可收藏内容');
+        const btnText = it.collected ? '✓ 已收藏' : (it.hasContent ? '⭐ 收藏整套登神长阶' : '未开启 · 暂无可收藏内容');
+        const parts = it.hasContent && typeof ascensionPartEntries === 'function'
+          ? ascensionPartEntries(p, it.ownerName)
+          : [];
+        const partRows = parts.map(pt => {
+          const title = pt.part === 'kingdom'
+            ? (pt.payload.kingdom.名称 || '未命名神国')
+            : (pt.part === 'godhead' ? pt.payload.godhead : pt.payload.abilityName);
+          const key = (pt.part === 'kingdom' || pt.part === 'godhead') ? '' : pt.payload.abilityName;
+          return `<div class="do-asc-part-row">
+            <span class="do-asc-part-name"><em class="do-badge do-badge-custom">${esc(pt.label)}</em>${esc(title)}</span>
+            <button class="do-mini" data-act="mvu-collect-part" data-owner="${esc(it.ownerId)}" data-part="${esc(pt.part)}" data-key="${esc(key)}">⭐ 收藏</button>
+          </div>`;
+        }).join('');
         return `
           <div class="do-zw-card">
             <div class="do-zw-head">
@@ -15259,8 +15534,10 @@ function renderMvuSection() {
               </div>
             </div>
             <div class="do-zw-desc">神位：${esc(p.神位 || '未填')} · 法则 ${lawN} · 要素 ${elemN} · 权能 ${authN} · 神国：${esc(kingdom)}</div>
+            ${partRows ? `<div class="do-asc-part-list">${partRows}</div>` : ''}
             <div class="do-zw-acts">
               <button class="do-mini ${dis ? '' : 'primary'}" data-act="mvu-collect" data-kind="ascension" data-owner="${esc(it.ownerId)}" data-name="${esc(it.name)}"${dis ? ' disabled' : ''}>${btnText}</button>
+              ${parts.length ? `<button class="do-mini" data-act="mvu-collect-asc-parts" data-owner="${esc(it.ownerId)}">⭐ 拆件全部收藏（${parts.length}）</button>` : ''}
             </div>
           </div>`;
       }).join('')
@@ -15894,6 +16171,49 @@ async function onAction(act, el) {
       runUiAsync(renderZaowuSubTab());
       break;
     }
+    case 'mvu-collect-part': {
+      const ownerId = (el && el.dataset.owner) || UI.state.mvuOwner;
+      const part = el && el.dataset.part;
+      const key = (el && el.dataset.key) || '';
+      const sd = UI.state.mvuStatData;
+      if (!sd) { toast('请先读取状态栏'); break; }
+      const ascItem = (extractMvuCollectibles(sd, { ownerId }).ascension || [])[0];
+      if (!ascItem || !ascItem.payload) { toast('找不到该登神长阶'); break; }
+      const full = ascItem.payload;
+      let value = null;
+      if (part === 'kingdom') value = full.神国;
+      else if (part === 'godhead') value = full.神位;
+      else {
+        const slot = typeof ASCENSION_PART_SLOTS !== 'undefined' ? ASCENSION_PART_SLOTS[part] : '';
+        const entries = slot && full[slot] ? full[slot][key] : null;
+        if (!entries) { toast('找不到该部件'); break; }
+        value = { abilityName: key, entries };
+      }
+      const r = await collectAscensionPartToLibrary(ascItem.ownerName, part, value, { level: ascItem.level });
+      toast(r.ok
+        ? (r.added ? `已单独收藏${ascensionPartLabel(part)}「${r.payload.name}」` : (r.reason || '收藏库已有相同部件'))
+        : ('收藏失败：' + r.reason), 3800);
+      runUiAsync(renderZaowuSubTab());
+      break;
+    }
+    case 'mvu-collect-asc-parts': {
+      const ownerId = (el && el.dataset.owner) || UI.state.mvuOwner;
+      const sd = UI.state.mvuStatData;
+      if (!sd) { toast('请先读取状态栏'); break; }
+      const ascItem = (extractMvuCollectibles(sd, { ownerId }).ascension || [])[0];
+      if (!ascItem || !ascItem.payload) { toast('找不到该登神长阶'); break; }
+      const parts = typeof ascensionPartEntries === 'function' ? ascensionPartEntries(ascItem.payload, ascItem.ownerName) : [];
+      if (!parts.length) { toast('这个登神长阶没有可拆出的部件'); break; }
+      let added = 0;
+      let skipped = 0;
+      for (const pt of parts) {
+        const r = await collectAscensionPartToLibrary(ascItem.ownerName, pt.part, pt.value, { level: ascItem.level });
+        if (r.ok && r.added) added++; else skipped++;
+      }
+      toast(`已拆件收藏 ${added} 条（跳过重复 ${skipped} 条）`, 3800);
+      runUiAsync(renderZaowuSubTab());
+      break;
+    }
     case 'mvu-collect-all': {
       const sd = UI.state.mvuStatData;
       if (!sd) { toast('请先读取状态栏'); break; }
@@ -16148,6 +16468,75 @@ async function onAction(act, el) {
     case 'asc-del': {
       const row = el && el.closest('.do-asc-row');
       if (row) row.remove();
+      break;
+    }
+    case 'asc-part-save': {
+      const row = el && el.closest('.do-asc-row');
+      if (!row) break;
+      const slot = row.dataset.ascSlot;
+      const part = (typeof ASCENSION_SLOT_PARTS !== 'undefined' && ASCENSION_SLOT_PARTS[slot]) || '';
+      if (!part) { toast('未知的部件类型'); break; }
+      const nameEl = row.querySelector('[data-asc-name]');
+      const effEl = row.querySelector('[data-asc-effects]');
+      const abilityName = nameEl ? nameEl.value.trim() : '';
+      if (!abilityName) { toast('先填能力名称再收藏'); break; }
+      const entries = parseAscensionEffectsText(effEl ? effEl.value : '');
+      const level = UI.state.bundle && UI.state.bundle.hero ? UI.state.bundle.hero.level : 25;
+      const r = await collectAscensionPartToLibrary('主角', part, { abilityName, entries }, { level });
+      toast(r.ok
+        ? (r.added ? `已单独收藏${ascensionPartLabel(part)}「${abilityName}」` : (r.reason || '收藏库已有相同部件'))
+        : ('收藏失败：' + r.reason), 3800);
+      if (r.ok) {
+        UI.state.ascLibKind = part;
+        await renderAscensionLibrary();
+      }
+      break;
+    }
+    case 'asc-part-save-godhead': {
+      const card = UI.root && UI.root.querySelector('[data-asc-card]');
+      const input = card && card.querySelector('[data-asc="神位"]');
+      const godhead = input ? input.value.trim() : '';
+      if (!godhead) { toast('先填写神位再收藏'); break; }
+      const level = UI.state.bundle && UI.state.bundle.hero ? UI.state.bundle.hero.level : 25;
+      const r = await collectAscensionPartToLibrary('主角', 'godhead', godhead, { level });
+      toast(r.ok
+        ? (r.added ? `已单独收藏神位「${godhead}」` : (r.reason || '收藏库已有相同神位'))
+        : ('收藏失败：' + r.reason), 3800);
+      if (r.ok) {
+        UI.state.ascLibKind = 'godhead';
+        await renderAscensionLibrary();
+      }
+      break;
+    }
+    case 'asc-part-save-kingdom': {
+      const card = UI.root && UI.root.querySelector('[data-asc-card]');
+      const nameEl = card && card.querySelector('[data-asc="神国.名称"]');
+      const descEl = card && card.querySelector('[data-asc="神国.描述"]');
+      const kingdom = {
+        名称: nameEl ? nameEl.value.trim() : '',
+        描述: descEl ? descEl.value.trim() : '',
+      };
+      if (!kingdom.名称 && !kingdom.描述) { toast('先填写神国名称或描述再收藏'); break; }
+      const level = UI.state.bundle && UI.state.bundle.hero ? UI.state.bundle.hero.level : 25;
+      const r = await collectAscensionPartToLibrary('主角', 'kingdom', kingdom, { level });
+      toast(r.ok
+        ? (r.added ? `已单独收藏神国「${kingdom.名称 || '未命名'}」` : (r.reason || '收藏库已有相同神国'))
+        : ('收藏失败：' + r.reason), 3800);
+      if (r.ok) {
+        UI.state.ascLibKind = 'kingdom';
+        await renderAscensionLibrary();
+      }
+      break;
+    }
+    case 'asc-lib-apply-part': {
+      const hit = await findAscensionEntry(el && el.dataset.id);
+      if (!hit || !hit.payload || !hit.payload.part) { toast('收藏库中找不到该部件'); break; }
+      if (!UI.state.bundle) { toast('先初始化开局'); break; }
+      syncEditFieldsToBundle(UI.state.bundle);
+      const r = applyAscensionPartToBundle(UI.state.bundle, hit.payload.part, hit.payload);
+      if (!r.ok) { toast(r.reason, 3400); break; }
+      renderAll(UI.state.bundle);
+      toast(`已把${ascensionPartLabel(hit.payload.part)}「${hit.payload.name}」拼入当前登神长阶`, 3400);
       break;
     }
     case 'asc-lib-save': {
@@ -16625,6 +17014,12 @@ function mountUI() {
     if (assembleKindEl) {
       UI.state.assembleKind = assembleKindEl.dataset.assembleKind;
       runUiAsync(renderAssembleSection());
+      return;
+    }
+    const ascLibKindEl = ev.target.closest('[data-asc-lib-kind]');
+    if (ascLibKindEl) {
+      UI.state.ascLibKind = ascLibKindEl.dataset.ascLibKind || 'all';
+      runUiAsync(renderAscensionLibrary());
       return;
     }
     const mvuKindEl = ev.target.closest('[data-mvu-kind]');
@@ -17202,6 +17597,13 @@ const DestinyOpening = {
       has: isAscensionInBundle,
       normalize: normalizeAscensionLibraryPayload,
       validate: checkAscensionLibraryPayload,
+      partKinds: ASCENSION_PART_KINDS.slice(),
+      partLabel: ascensionPartLabel,
+      partsOf: ascensionPartEntries,
+      validatePart: checkAscensionPartPayload,
+      validateEntry: checkAscensionEntryPayload,
+      collectPart: collectAscensionPartToLibrary,
+      applyPart: applyAscensionPartToBundle,
     },
     runtime: {
       start: startZaowuRuntime,

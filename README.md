@@ -1,6 +1,7 @@
-# 🜁 命定开局生成器 Destiny Opening Forge v2.8.0
+# 🜁 命定开局生成器 Destiny Opening Forge v2.9.0
 
 面向《命定之诗与黄昏之歌 v4.3》的**全能开局工作台（手机端优先设计 · 全面融合原版自定义开局界面）**：
+- **登神长阶部件单独收藏（v2.9.0）**：登神长阶的**要素 / 权能 / 法则 / 神国 / 神位**现在可以**单独收藏**——编辑器里每条要素 / 权能 / 法则右侧有 ⭐，神位与神国各有单独收藏按钮；「从 MVU 状态栏收藏」的登神长阶卡片会把整套拆成部件逐条列出（支持「拆件全部收藏」），主角和 NPC 都能拆。收藏库可按 **全部 / 整套 / 要素 / 权能 / 法则 / 神国 / 神位** 筛选，部件可单独「拼入」：能力会追加或覆盖同名条目，神国 / 神位直接替换，不会清空整套登神长阶。
 - **MVU 收藏支持主角与 NPC（v2.8.0）**：造物页「从 MVU 状态栏收藏」新增**收藏对象**下拉，可在**主角**与关系列表里的**每个 NPC** 之间切换；主角与 NPC 的**装备 / 道具 / 技能 / 资产 / 登神长阶**都能逐条或整类收藏。NPC 的登神长阶会带来源名进入「登神长阶收藏库」（如「芙蕾雅 · 暗影裁决」），同名神位不会互相覆盖；登神长阶收藏栏也新增「⭐ 收藏聊天中的主角登神长阶」，可直接抓取当前楼层主角的登神长阶。状态栏浮窗「⭐ 收藏到造物库」同步支持这套切换。
 - **地域快捷填充接入聊天变量地理（v2.7.0）**：造物界面的「地域快捷填充」改为**可折叠**的纯地点选择栏，内含两个槽位——**地点选择**（读取聊天变量 `poem_geo` / `poem_geo_east`，按 **大陆 → 势力 → 地块 → 城镇 → 子场所** 逐级下拉，208+ 真实节点、★ 标重要度）与**世界·地点**（展示当前层级串，支持直接手动改写）；选中即写入 `世界·地点`，层级串与 MVU / 地理注入系统同构，开局第一回合即可被 `<geo_current>` 正确解析；「↻ 变量」可重读数据。未读到变量时地点选择回落内置 11 地域单选。
 - **开局统一基准货币 Z（v2.7.0）**：掷骰、快捷填充、导入自定义开局的 `hero.currency` 一律为 **Z**，不再随地域变更货币、不再提示货币变化；地域快捷填充只负责地点层级，不携带物价等经济档案。
@@ -55,7 +56,7 @@
    - 在扩展面板「造物」页可直接按 6 类管理条目、调用 AI 单件造物，或重新加载/导出/解除开局模板；
    - 「从 MVU 状态栏收藏」先选**收藏对象**（主角或某个 NPC），再切装备 / 道具 / 技能 / 资产 / 登神长阶分类：主角与 NPC 的条目都能逐条收藏或「全部收藏本类」；「伙伴」始终列出关系列表全部 NPC，可整只收藏为伙伴卡；
    - 开局拼接页的「已选」区按上方的分类按钮过滤：点装备只显示已选装备，点技能只显示已选技能，其余类别（含登神长阶）隐藏；
-   - 开局拼接页的「登神长阶」单独一栏：展开即可编辑要素 / 权能 / 法则 / 神国 / 神位，并在同一栏的收藏库中整套收藏、载入或拼入开局。
+   - 开局拼接页的「登神长阶」单独一栏：展开即可编辑要素 / 权能 / 法则 / 神国 / 神位，并在同一栏的收藏库中整套收藏、载入或拼入开局；每条要素 / 权能 / 法则右侧的 ⭐ 可单独收藏该条，神位 / 神国也有单独收藏按钮，收藏库可按部件类型筛选并单独「拼入」。
 4. **世界书自动挑选与手动补充（「世界书」页）**：
    - 默认开启 **🤖 自动挑选**：生成时按任务与当前掷骰/构想匹配条目；只读取绑定卡里**已启用**的条目，未启用条目在读库阶段即被排除；
    - 点 **🔍 预演本次挑选** 查看命中条目与理由（必备 / 主题 / 势力 / 种族 / DLC…），逐条「排除」即纠错，可随时恢复；
@@ -79,7 +80,7 @@
 - `DestinyOpening.presets`：`list / get / save / rename / duplicate / remove / fromBundle / toBundle / capture / applyToUI / exportJson / importJson`
 - `DestinyOpening.seventhTier`：`forge(bundle, opts) / buildAscension(stage, opts) / audit(bundle) / injectAscension(asc, opts) / createPreset(opts) / savePreset(opts)`；`stage` 取 `new / consolidated / kingdom`
 - `DestinyOpening.ascension.injectOnly(asc, opts)`：只写 `stat_data.主角.登神长阶`，不动世界 / 任务 / 新闻 / 关系
-- `DestinyOpening.zaowu`：在原有模板 API 基础上新增 `library.{list, add, remove, update, merge, match, pick}`、`ascension.{list, add, update, remove, splice, removeFromBundle, has, normalize, validate}`、`mvu.{statData, owners, list, collect, collectCategory, ascensionPayload, collectAscension, isCollected, isAscensionCollected}`（`list / collectCategory` 第三参可传 `ownerId`，如 `npc:芙蕾雅`，默认 `hero`）与 `runtime.{start, stop, status, activeEnhancer}`
+- `DestinyOpening.zaowu`：在原有模板 API 基础上新增 `library.{list, add, remove, update, merge, match, pick}`、`ascension.{list, add, update, remove, splice, removeFromBundle, has, normalize, validate, partKinds, partLabel, partsOf, validatePart, validateEntry, collectPart, applyPart}`、`mvu.{statData, owners, list, collect, collectCategory, ascensionPayload, collectAscension, isCollected, isAscensionCollected}`（`list / collectCategory` 第三参可传 `ownerId`，如 `npc:芙蕾雅`，默认 `hero`）与 `runtime.{start, stop, status, activeEnhancer}`
 - `DestinyOpening.lore`：`list / info / text / selected / setSelection / toggleEntry / setGroupSelection / setManual / setBudget / setAuto / route / preview / effective / exclude / restore / clearExcluded / excluded / recommend / parsePrefix / binding.{get, bind, unbind, listChars} / profiles.{list, save, load, remove} / rounds.{list, record, load, remove, clear}`；`route({ task, idea, bundle, raceName, faction, level, dlc })` 只算不写入，`preview(task, opts)` 返回最终原文与摘要
 - `DestinyOpening.prompts`：`list / get / render / setOverride / reset`
 - `DestinyOpening.ai`：`generateFullOpening / forgeItem / generatePartner`
