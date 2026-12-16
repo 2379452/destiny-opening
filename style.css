@@ -800,6 +800,8 @@
 .do-check input { flex: none; width: 16px; height: 16px; accent-color: var(--do-accent); }
 .do-gen-scope { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px 10px; margin: 2px 0 10px; }
 .do-gen-scope .do-check { margin: 3px 0; font-size: 12px; }
+.do-ai-revise { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--do-line); }
+.do-ai-revise .do-cardtitle { margin-bottom: 4px; }
 .do-asc-lib-row { align-items: flex-start; }
 .do-asc-lib-row .do-row-acts { flex-wrap: wrap; }
 

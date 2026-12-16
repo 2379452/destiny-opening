@@ -1,5 +1,5 @@
 /* =============================================================
- * 命定开局生成器 / Destiny Opening Forge v2.9.0
+ * 命定开局生成器 / Destiny Opening Forge v2.10.0
  * 世界观：命定之诗与黄昏之歌 v4.3（复兴纪元 488 · 阿斯塔利亚）
  *
  * 扩展用法：整个文件夹放进
@@ -21,7 +21,7 @@
  * 《核心数值总表》《品质效果限定规则》《经济价格指南》
  * ============================================================= */
 
-const VERSION = '2.9.0';
+const VERSION = '2.10.0';
 
 /* 原生自定义开局 1.2.5 同品质最低档转生点消耗与默认资源基址 */
 const CUSTOM_START_DEFAULT_ASSET_BASE = 'https://cdn.poem-of-destiny.com/assets/1.2.5/frontend';
@@ -907,6 +907,37 @@ const BUILTIN_PROMPTS = [
       '{{referenceBlock}}',
       '{{loreBlock}}',
       '请严格按 JSON 结构输出完整开局。',
+    ].join('\n'),
+  },
+  {
+    id: 'opening_revise',
+    name: 'AI 开局二次修改',
+    desc: '在已生成的开局 JSON 上按一句话修改要求二次重写；未要求修改的内容尽量保持原样，修改后的产物仍按同品质最低档计费。',
+    system: [
+      '你是《命定之诗与黄昏之歌》的开局修订师。用户会给出「当前开局 JSON」和「修改要求」，请在当前开局的基础上修订并输出完整的修改后开局 JSON。',
+      '修订原则：',
+      '1) 以当前开局为底稿，只改用户要求修改的部分；未提到的姓名、种族、身份、地点、等级、天赋、五维、装备、道具、资产、技能、伙伴、剧情与登神长阶尽量原样保留，不要无端重写或遗漏已有条目；',
+      '2) 若修改要求与当前设定冲突，以用户的修改要求为准；只有用户明确要求删除或清空时才删除已有内容；',
+      '3) 必须遵守用户提供的世界书原文中的数值上限、品质效果限定、生命层级、种族与势力设定；',
+      '4) 转生点规则：所有装备/道具/技能/资产的 cost 统一填同品质最低档（common:5 / uncommon:20 / rare:35 / epic:80 / legendary:150 / mythic:300 / only:666），伙伴按生命层级填同档（一5 / 二20 / 三35 / 四80 / 五150 / 六300 / 七666）；',
+      '5) 天赋与五维规则：talentLevel 必须为 平庸(base之和20)|普通(22)|出众(25)|卓越(28)|天纵奇才(30) 之一，basePoints 单项 0-6，attributePoints 之和等于 level-1；若 level=25（第七层级），五维最终值（basePoints+6+attributePoints）每项不得超过 20，且法则 1~2 条（神国可留空）；',
+      '6) 只能输出一个合法的 JSON 对象（不要加额外解释文字，不要输出行动选项），结构与当前开局一致：',
+      '{ "name": "预设名称", "character": { ... }, "equipments": [ ... ], "items": [ ... ], "assets": [ ... ], "skills": [ ... ], "partners": [ ... ], "background": { ... } 或 null }',
+      '输出必须包含全部仍有效的类别数组与 character 字段，即使本次没有修改它们。',
+    ].join('\n'),
+    user: [
+      '【修改要求】',
+      '{{changes}}',
+      '',
+      '【当前开局 JSON（必须以此为底稿）】',
+      '{{current}}',
+      '',
+      '【额外约束（可选）】',
+      '{{constraints}}',
+      '{{contextBlock}}',
+      '{{referenceBlock}}',
+      '{{loreBlock}}',
+      '请输出修改后的完整开局 JSON。',
     ].join('\n'),
   },
   {
@@ -4876,6 +4907,218 @@ async function generateFullOpeningWithAI(idea, opts) {
   }
 }
 
+/* ---------- AI 开局二次修改（基于当前开局 JSON 再改一轮） ---------- */
+function revisionPresetFromInput(input) {
+  if (!isPlainObject(input)) return null;
+  if (isPlainObject(input.character)) return normalizeStartPreset(input);
+  if (isPlainObject(input.hero) && isPlainObject(input.world)) {
+    const base = isPlainObject(input._sourcePreset) ? input._sourcePreset : {};
+    const name = typeof base.name === 'string' && base.name.trim() ? base.name : undefined;
+    return normalizeStartPreset(bundleToStartPreset(input, { name }));
+  }
+  return null;
+}
+
+function unwrapRevisionPayload(parsed) {
+  const src = isPlainObject(parsed) ? parsed : {};
+  if (!isPlainObject(src.character)) {
+    for (const key of ['preset', 'opening', 'data']) {
+      if (isPlainObject(src[key]) && (isPlainObject(src[key].character) || Array.isArray(src[key].equipments))) {
+        return src[key];
+      }
+    }
+  }
+  return src;
+}
+
+function buildRevisionPresetSnapshot(preset) {
+  const p = normalizeStartPreset(preset);
+  return JSON.stringify({
+    name: p.name,
+    character: p.character,
+    equipments: p.equipments,
+    items: p.items,
+    assets: p.assets,
+    skills: p.skills,
+    partners: p.partners,
+    background: p.background,
+  });
+}
+
+function mergeRevisedOpeningPreset(currentInput, parsedInput) {
+  const current = normalizeStartPreset(currentInput);
+  const parsed = unwrapRevisionPayload(parsedInput);
+  const hasKey = (obj, key) => Object.prototype.hasOwnProperty.call(obj || {}, key);
+  const recognized = isPlainObject(parsed.character)
+    || ['equipments', 'items', 'assets', 'skills', 'partners'].some(k => Array.isArray(parsed[k]))
+    || isPlainObject(parsed.background)
+    || (hasKey(parsed, 'background') && parsed.background === null)
+    || (typeof parsed.openingText === 'string' && parsed.openingText.trim())
+    || (typeof parsed.name === 'string' && parsed.name.trim());
+  if (!recognized) throw new Error('模型返回内容不是开局结构');
+
+  const next = Object.assign({}, current);
+  if (typeof parsed.name === 'string' && parsed.name.trim()) next.name = parsed.name.trim();
+
+  if (isPlainObject(parsed.character)) {
+    const curChar = isPlainObject(current.character) ? current.character : {};
+    const parsedChar = parsed.character;
+    const ch = Object.assign({}, curChar, parsedChar);
+    ['basePoints', 'attributePoints'].forEach(k => {
+      if (isPlainObject(parsedChar[k])) {
+        ch[k] = Object.assign({}, isPlainObject(curChar[k]) ? curChar[k] : {}, parsedChar[k]);
+      }
+    });
+    if (hasKey(parsedChar, '登神长阶') || hasKey(parsedChar, 'stairway')) {
+      const rawAsc = hasKey(parsedChar, '登神长阶') ? parsedChar['登神长阶'] : parsedChar.stairway;
+      const lv = Math.max(1, Math.min(25, Number(ch.level) || 1));
+      if (typeof normalizeAscension === 'function') {
+        const norm = normalizeAscension(rawAsc, lv);
+        ch['登神长阶'] = norm;
+        if (typeof ascensionToCustomStartStairway === 'function') {
+          ch.stairway = ascensionToCustomStartStairway(norm, lv);
+        }
+      }
+    }
+    next.character = ch;
+  }
+
+  ['equipments', 'items', 'assets', 'skills', 'partners'].forEach(k => {
+    if (Array.isArray(parsed[k])) next[k] = parsed[k];
+  });
+
+  if (hasKey(parsed, 'background')) {
+    if (parsed.background === null) {
+      next.background = null;
+    } else if (isPlainObject(parsed.background)) {
+      next.background = Object.assign({}, isPlainObject(current.background) ? current.background : {}, parsed.background);
+    }
+  }
+  if (typeof parsed.openingText === 'string' && parsed.openingText.trim()) {
+    const parsedBgDesc = isPlainObject(parsed.background) ? String(parsed.background.description || '').trim() : '';
+    if (!parsedBgDesc) {
+      next.background = Object.assign(
+        {},
+        isPlainObject(next.background) ? next.background : {},
+        { description: parsed.openingText.trim() }
+      );
+    }
+  }
+
+  return normalizeStartPreset(next);
+}
+
+async function reviseOpeningWithAI(currentInput, changes, opts) {
+  opts = opts || {};
+  const instruction = String(changes || '').trim();
+  if (!instruction) return { ok: false, reason: '请填写二次修改要求' };
+
+  let currentPreset = null;
+  try { currentPreset = revisionPresetFromInput(currentInput); }
+  catch (e) { currentPreset = null; }
+  if (!currentPreset) return { ok: false, reason: '当前没有可修改的开局' };
+
+  const currentJson = buildRevisionPresetSnapshot(currentPreset);
+  const lore = opts.loreText != null
+    ? { text: String(opts.loreText || ''), route: null }
+    : await resolveLoreForTask('opening', {
+      idea: (currentPreset.name || '当前开局') + ' · 修改：' + instruction,
+      bundle: opts.bundle,
+      maxChars: opts.loreMaxChars,
+      loreContext: opts.loreContext,
+    });
+  const loreText = lore.text;
+  if (!opts.skipRecord) recordLoreRound('AI 二次修改 · ' + instruction.slice(0, 14), { route: lore.route, ctx: lore.ctx });
+  const loreBlock = loreText ? '\n【指定世界书条目（必须遵守）】\n' + loreText + '\n' : '';
+  const constraints = opts.constraints || '仅修改「修改要求」中指定的内容，其余内容尽量保持原样。';
+
+  const ctxSummary = resolveCurrentAiContext(Object.assign({ useCurrentContext: false }, opts));
+  const contextBlock = ctxSummary ? '\n【当前开局设定上下文（供参考）】\n' + ctxSummary + '\n' : '';
+
+  let refInfo = null;
+  if (opts.learnNativePresets === true && typeof buildNativePresetLearningBlock === 'function') {
+    try {
+      refInfo = await buildNativePresetLearningBlock({
+        mode: 'opening',
+        nativePresetIds: opts.nativePresetIds,
+        includeSavedPresets: opts.includeSavedPresets !== false,
+        includeBaseInfo: opts.includeBaseInfo !== false,
+        includeItemExamples: opts.includeItemExamples !== false,
+        sampleCount: opts.sampleCount || 3,
+        fetcher: opts.fetcher,
+        skipNetwork: opts.skipNetwork,
+        nativeData: opts.nativeData,
+      });
+    } catch (e) { refInfo = null; }
+  }
+  const referenceBlock = (refInfo && refInfo.text) ? '\n' + refInfo.text + '\n' : '';
+
+  const prompt = renderPrompt('opening_revise', {
+    changes: instruction,
+    current: currentJson,
+    constraints,
+    contextBlock,
+    referenceBlock,
+    loreBlock,
+  });
+  appendExtraBlocksToPrompt(prompt, [contextBlock, referenceBlock]);
+
+  lastLlmError = '';
+  try {
+    const out = await complete({
+      messages: prompt.messages,
+      temperature: opts.temperature,
+      maxTokens: opts.maxTokens || Math.max(2400, llmConfig.maxTokens || 2400),
+      signal: opts.signal,
+    });
+    const parsed = extractJsonFromText(out.text);
+    let preset = mergeRevisedOpeningPreset(currentPreset, parsed);
+
+    let librarySave = { ok: true, savedToStorage: false, savedCount: 0, skippedCount: 0, totalProducts: 0, byKind: {}, preset };
+    if (typeof saveGeneratedOpeningProductsToLibrary === 'function') {
+      librarySave = await saveGeneratedOpeningProductsToLibrary(preset, {
+        saveToLibrary: opts.saveToLibrary !== false,
+        useLowestCost: opts.useLowestCost !== false,
+      });
+      if (librarySave && librarySave.preset) preset = librarySave.preset;
+    }
+
+    const bundle = typeof startPresetToBundle === 'function' ? startPresetToBundle(preset) : null;
+    let finalBundle = bundle;
+    if (bundle && bundle.hero && Number(bundle.hero.level) >= 25 && typeof forgeSeventhTierBundle === 'function') {
+      const asc = typeof normalizeAscension === 'function'
+        ? normalizeAscension(bundle.hero.登神长阶, 25)
+        : bundle.hero.登神长阶;
+      if (asc && asc.是否开启) {
+        finalBundle = forgeSeventhTierBundle(bundle, { keepAscension: true });
+        if (typeof bundleToStartPreset === 'function') {
+          preset = bundleToStartPreset(finalBundle, { name: preset.name });
+        }
+      } else if (typeof seventhTierAttributeAllocation === 'function' && typeof recalcHero === 'function') {
+        const alloc = seventhTierAttributeAllocation(bundle.hero.talent, 25);
+        bundle.hero.base = alloc.base;
+        bundle.hero.alloc = alloc.alloc;
+        bundle.hero.attrs = alloc.attrs;
+        recalcHero(bundle);
+      }
+    }
+
+    return {
+      ok: true,
+      preset,
+      bundle: finalBundle,
+      librarySave,
+      revise: { instruction },
+      learnedSummary: (refInfo && refInfo.labels) || [],
+      loreRoute: summarizeLoreRoute(lore),
+      raw: out,
+    };
+  } catch (e) {
+    lastLlmError = e && e.message ? e.message : String(e);
+    return { ok: false, reason: lastLlmError };
+  }
+}
+
 async function forgeZaowuItemWithAI(kind, idea, opts) {
   opts = opts || {};
   if (!ZAOWU_LISTS.includes(kind)) return { ok: false, reason: '未知造物类别：' + kind };
@@ -7862,6 +8105,7 @@ class FoeAiStudioModal {
     this.closeCurrent = null;
     this.tab = 'opening'; // 'opening' | 'single' | 'api'
     this.busy = false;
+    this.busyKind = '';
     this.abortCtrl = null;
     this.dlg = null;
     this.bodyWrap = null;
@@ -7883,6 +8127,8 @@ class FoeAiStudioModal {
       nativeLoading: false,
       result: null,
       presetName: '',
+      reviseText: '',
+      reviseRounds: 0,
     };
 
     this.single = {
@@ -7937,6 +8183,7 @@ class FoeAiStudioModal {
       this.abortCtrl = null;
     }
     this.busy = false;
+    this.busyKind = '';
   }
 
   async loadNativePresets(force) {
@@ -8153,7 +8400,7 @@ class FoeAiStudioModal {
       const card = foeEl(doc, 'div', 'foe-ai-card foe-ai-preview');
       const head = foeEl(doc, 'div', 'foe-ai-cardhead');
       head.append(
-        foeEl(doc, 'b', '', `✓ 已生成：${p.name}`),
+        foeEl(doc, 'b', '', `✓ ${st.reviseRounds ? `已二次修改 ${st.reviseRounds} 轮：` : '已生成：'}${p.name}`),
         foeEl(doc, 'span', 'foe-ai-badge ok', libSave.savedToStorage
           ? `已存入自定义类 ${libSave.savedCount} 项`
           : `已按最低档计费（共 ${libSave.totalProducts || 0} 项）`)
@@ -8175,6 +8422,32 @@ class FoeAiStudioModal {
 
       const pre = foeEl(doc, 'div', 'foe-message foe-muted', summary.join('\n'));
       card.append(pre);
+
+      const reviseWrap = foeEl(doc, 'div', 'foe-ai-card');
+      reviseWrap.style.marginTop = '8px';
+      reviseWrap.style.marginBottom = '0';
+      const reviseHead = foeEl(doc, 'div', 'foe-ai-cardhead');
+      reviseHead.append(
+        foeEl(doc, 'b', '', '🪄 二次修改'),
+        foeEl(doc, 'span', 'foe-ai-badge', st.reviseRounds ? `已改 ${st.reviseRounds} 轮，可继续` : '可连续多轮修改')
+      );
+      const reviseIn = foeEl(doc, 'textarea', 'foe-textarea');
+      reviseIn.placeholder = '例如：主角改成精灵女性 Lv.5；剧情改成雨夜逃亡；保留现有装备，只把武器换成霜语长剑';
+      reviseIn.value = st.reviseText || '';
+      reviseIn.style.minHeight = '64px';
+      reviseIn.addEventListener('input', () => { st.reviseText = reviseIn.value; });
+      const reviseRow = foeEl(doc, 'div', 'foe-ai-row');
+      const reviseBtn = foeBtn(doc, this.busy ? '⏳ AI 正在二次修改…' : '🪄 AI 二次修改', () => this.runReviseOpening(), 'foe-primary');
+      reviseBtn.disabled = this.busy;
+      const reviseClearBtn = foeBtn(doc, '清空要求', () => {
+        if (this.busy) return;
+        st.reviseText = '';
+        this.render();
+      });
+      reviseClearBtn.disabled = this.busy;
+      reviseRow.append(reviseBtn, reviseClearBtn);
+      reviseWrap.append(reviseHead, reviseIn, reviseRow);
+      card.append(reviseWrap);
 
       const actRow = foeEl(doc, 'div', 'foe-ai-row');
       actRow.append(
@@ -8202,7 +8475,8 @@ class FoeAiStudioModal {
     if (this.busy) {
       footer.append(foeBtn(doc, '取消生成', () => { this.cancelBusy(); this.render(); }));
     }
-    const genBtn = foeBtn(doc, this.busy ? '⏳ AI 正在生成完整开局…' : '✨ AI 生成完整开局', () => this.runGenerateOpening(), 'foe-primary');
+    const busyText = this.busyKind === 'revise' ? '⏳ AI 正在二次修改…' : '⏳ AI 正在生成完整开局…';
+    const genBtn = foeBtn(doc, this.busy ? busyText : '✨ AI 生成完整开局', () => this.runGenerateOpening(), 'foe-primary');
     genBtn.disabled = this.busy;
     footer.append(genBtn, foeBtn(doc, '关闭', () => this.dlg.close()));
   }
@@ -8231,6 +8505,7 @@ class FoeAiStudioModal {
     }
     const st = this.opening;
     this.busy = true;
+    this.busyKind = 'generate';
     this.abortCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     this.render();
     try {
@@ -8249,6 +8524,8 @@ class FoeAiStudioModal {
         this.notice('生成失败：' + r.reason, 'error');
       } else {
         st.result = r;
+        st.reviseText = '';
+        st.reviseRounds = 0;
         this.enh.refresh();
         const loreNote = r.loreRoute && r.loreRoute.pickedCount ? `，带上世界书 ${r.loreRoute.pickedCount} 条` : '';
         if (st.autoApply) {
@@ -8268,6 +8545,68 @@ class FoeAiStudioModal {
       }
     } finally {
       this.busy = false;
+      this.busyKind = '';
+      this.abortCtrl = null;
+      if (this.dlg) this.render();
+    }
+  }
+
+  async runReviseOpening() {
+    if (this.busy) return;
+    if (this.providerReady().id === 'none') {
+      this.notice('请先在「接口与世界书」页配置模型或切到酒馆连接预设/主 API', 'warning');
+      this.tab = 'api';
+      if (!this.loreInfo && !this.loreLoading) this.refreshLoreInfo();
+      this.render();
+      return;
+    }
+    const st = this.opening;
+    if (!st.result || !st.result.preset) {
+      this.notice('请先生成一份完整开局，再进行二次修改', 'warning');
+      return;
+    }
+    const instruction = String(st.reviseText || '').trim();
+    if (!instruction) {
+      this.notice('请先填写二次修改要求', 'warning');
+      return;
+    }
+    this.busy = true;
+    this.busyKind = 'revise';
+    this.abortCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    this.render();
+    try {
+      const r = await reviseOpeningWithAI(st.result.preset, instruction, {
+        saveToLibrary: true,
+        useLowestCost: true,
+        signal: this.abortCtrl ? this.abortCtrl.signal : undefined,
+      });
+      if (!r.ok) {
+        this.notice('二次修改失败：' + r.reason, 'error');
+      } else {
+        st.result = r;
+        st.reviseText = '';
+        st.reviseRounds = (Number(st.reviseRounds) || 0) + 1;
+        this.enh.refresh();
+        const savedCnt = r.librarySave && r.librarySave.savedToStorage ? (Number(r.librarySave.savedCount) || 0) : 0;
+        const loreNote = r.loreRoute && r.loreRoute.pickedCount ? `，带上世界书 ${r.loreRoute.pickedCount} 条` : '';
+        if (st.autoApply) {
+          const ar = applyToCustomStart(r.preset, { autoFitPoints: st.autoFitPoints });
+          if (ar && ar.ok) {
+            this.notice(`二次修改成功（第 ${st.reviseRounds} 轮）！已按最低档入库 ${savedCnt} 项并回填界面${loreNote}`, 'success');
+          } else {
+            this.notice(`二次修改已生成，但自动回填失败：${(ar && ar.reason) || '未知原因'}`, 'warning');
+          }
+        } else {
+          this.notice(`二次修改成功（第 ${st.reviseRounds} 轮）！新产物按最低档入库 ${savedCnt} 项${loreNote}`, 'success');
+        }
+      }
+    } catch (e) {
+      if (!(e && e.name === 'AbortError')) {
+        this.notice('二次修改出错：' + (e && e.message ? e.message : e), 'error');
+      }
+    } finally {
+      this.busy = false;
+      this.busyKind = '';
       this.abortCtrl = null;
       if (this.dlg) this.render();
     }
@@ -12736,6 +13075,7 @@ const UI = {
     loreOnlySelected: false,
     promptId: 'opening_full',
     aiForged: null,
+    aiReviseRounds: 0,
     busy: false,
     settingsSub: 'api',
     returnTab: 'edit',
@@ -13083,7 +13423,7 @@ function buildPanelHtml() {
           <button class="do-btn" data-act="cs-save-current">💾 存自定义开局</button>
           <button class="do-btn ghost" data-act="edit-reset">↺ 重置空白开局</button>
         </div>
-        <details class="do-fold">
+        <details class="do-fold" data-ai-fold>
           <summary>✨ AI 一键生成完整开局（学习原版预设 · 产物先存自定义类）</summary>
           <div class="do-card do-ai-card" style="margin-top:10px">
             <div class="do-cardtitle">AI 一键生成自定义开局 <span class="do-tag" data-ai-provider>跟设置同步</span></div>
@@ -13113,6 +13453,16 @@ function buildPanelHtml() {
             <div class="do-actions">
               <button class="do-btn primary" data-act="ai-gen-opening">✨ AI 生成完整开局</button>
               <button class="do-btn ghost" data-act="goto-lore">📚 选世界书</button>
+            </div>
+            <div class="do-ai-revise" data-ai-revise-box>
+              <div class="do-cardtitle">🪄 二次修改 <span class="do-tag" data-ai-revise-tag>基于当前开局</span></div>
+              <p class="do-hint">生成完成后，在这里用一句话告诉 AI 想怎么改（例如「主角改成精灵女性 Lv.5，保留现有装备，只把剧情改成雨夜逃亡」）。AI 会以当前开局为底稿完整重写，可连续多轮修改；未提到的部分尽量保持原样，修改后的造物仍按同品质最低档入库。</p>
+              <label class="do-field"><span>修改要求</span>
+                <textarea class="do-input" data-ai-revise rows="2" spellcheck="false" placeholder="例如：主角改成精灵女性 Lv.5；剧情改成雨夜逃亡；保留现有装备，只把武器换成霜语长剑"></textarea></label>
+              <div class="do-actions">
+                <button class="do-btn primary" data-act="ai-revise-opening">🪄 AI 二次修改</button>
+                <button class="do-btn ghost" data-act="ai-revise-clear">清空要求</button>
+              </div>
             </div>
           </div>
         </details>
@@ -13472,6 +13822,12 @@ function buildPanelHtml() {
 <div class="do-toast" hidden></div>`;
 }
 
+function setAiReviseStatus(text) {
+  if (!UI.root) return;
+  const tag = UI.root.querySelector('[data-ai-revise-tag]');
+  if (tag) tag.textContent = text || '';
+}
+
 function toast(msg, ms) {
   const t = UI.els.toast;
   if (!t) return;
@@ -13739,6 +14095,7 @@ function renderSheet(b) {
     <div class="do-actions">
       <button class="do-btn primary" data-act="cs-save-current">💾 存自定义开局</button>
       <button class="do-btn" data-act="cs-apply-current">⚡ 回填界面</button>
+      <button class="do-btn" data-act="goto-ai-revise">🪄 二次修改</button>
       <button class="do-btn" data-act="apply">⚡ 注入 MVU</button>
       <button class="do-btn ghost" data-act="repair-mvu-asc">🛠 修复聊天的登神长阶</button>
       <button class="do-btn" data-act="copy-yaml">📋 YAML</button>
@@ -15677,12 +16034,25 @@ async function onAction(act, el) {
   const b = UI.state.bundle;
   if (UI.state.tab === 'edit' && b && typeof syncEditFieldsToBundle === 'function') {
     const syncActs = ['goto-sheet', 'copy-yaml', 'copy-entry', 'download', 'apply',
-      'cs-save-current', 'cs-apply-current', 'zw-save', 'zw-export', 'ar-save'];
+      'cs-save-current', 'cs-apply-current', 'zw-save', 'zw-export', 'ar-save', 'ai-revise-opening'];
     if (syncActs.includes(act)) syncEditFieldsToBundle(b);
   }
   switch (act) {
     case 'close': closePanel(); break;
     case 'goto-sheet': switchTab('sheet'); break;
+    case 'goto-ai-revise': {
+      if (UI.state.editSub !== 'hero') switchEditSub('hero');
+      switchTab('edit');
+      const fold = UI.root.querySelector('details[data-ai-fold]');
+      if (fold) fold.open = true;
+      const box = UI.root.querySelector('[data-ai-revise-box]');
+      if (box && typeof box.scrollIntoView === 'function') {
+        box.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+      const ta = UI.root.querySelector('[data-ai-revise]');
+      if (ta && typeof ta.focus === 'function') ta.focus({ preventScroll: true });
+      break;
+    }
     case 'goto-lore': switchTab('lore'); break;
     case 'open-settings': {
       if (UI.state.tab === 'settings') {
@@ -15828,6 +16198,7 @@ async function onAction(act, el) {
       break;
     }
     case 'ai-gen-opening': {
+      if (UI.state.busy) { toast('AI 正在处理中，请稍候…'); break; }
       if (getProviderInfo().id === 'none') { toast('请先在 ⚙ 设置 → 接口 里选好连接预设、酒馆主 API 或填写 OpenAI 接口'); openSettings('api'); break; }
       const idea = (UI.root.querySelector('[data-ai-idea]') && UI.root.querySelector('[data-ai-idea]').value) || '';
       const constraints = (UI.root.querySelector('[data-ai-constraints]') && UI.root.querySelector('[data-ai-constraints]').value) || '';
@@ -15857,12 +16228,64 @@ async function onAction(act, el) {
         if (!r.ok) { toast('生成失败：' + r.reason, 4500); break; }
         renderAll(r.bundle);
         runUiAsync(renderZaowuSubTab());
+        UI.state.aiReviseRounds = 0;
+        setAiReviseStatus('已生成 · 可二次修改');
         switchTab('sheet');
         const savedCnt = r.librarySave && r.librarySave.savedToStorage ? r.librarySave.savedCount : 0;
         const loreNote = r.loreRoute && r.loreRoute.pickedCount ? `，带上世界书 ${r.loreRoute.pickedCount} 条` : '';
-        toast(savedCnt ? `AI 开局完成，已按最低档存入自定义类 ${savedCnt} 项${loreNote}` : `AI 开局生成完成${loreNote}，可直接存进「自定义开局」或注入`, 4200);
+        toast(savedCnt
+          ? `AI 开局完成，已按最低档存入自定义类 ${savedCnt} 项${loreNote}；可点「🪄 二次修改」继续改`
+          : `AI 开局生成完成${loreNote}，可点「🪄 二次修改」继续改`, 4600);
       } finally {
         setBusy(false, el);
+      }
+      break;
+    }
+    case 'ai-revise-opening': {
+      if (UI.state.busy) { toast('AI 正在处理中，请稍候…'); break; }
+      if (getProviderInfo().id === 'none') {
+        toast('请先在 ⚙ 设置 → 接口 里选好连接预设、酒馆主 API 或填写 OpenAI 接口');
+        openSettings('api');
+        break;
+      }
+      const ta = UI.root.querySelector('[data-ai-revise]');
+      const changes = (ta && ta.value || '').trim();
+      if (!changes) {
+        toast('请先填写二次修改要求');
+        if (ta && typeof ta.focus === 'function') ta.focus();
+        break;
+      }
+      if (!UI.state.bundle) { toast('先生成或载入一份开局'); break; }
+      toast('AI 正在按你的要求二次修改当前开局…', 8000);
+      setBusy(true, el);
+      try {
+        const r = await reviseOpeningWithAI(UI.state.bundle, changes, {
+          saveToLibrary: true,
+          useLowestCost: true,
+          bundle: UI.state.bundle,
+        });
+        if (!r.ok) { toast('二次修改失败：' + r.reason, 4500); break; }
+        renderAll(r.bundle);
+        runUiAsync(renderZaowuSubTab());
+        UI.state.aiReviseRounds = (Number(UI.state.aiReviseRounds) || 0) + 1;
+        setAiReviseStatus(`已二次修改 ${UI.state.aiReviseRounds} 轮 · 可继续`);
+        if (ta) ta.value = '';
+        switchTab('sheet');
+        const savedCnt = r.librarySave && r.librarySave.savedToStorage ? (Number(r.librarySave.savedCount) || 0) : 0;
+        const loreNote = r.loreRoute && r.loreRoute.pickedCount ? `，带上世界书 ${r.loreRoute.pickedCount} 条` : '';
+        toast(savedCnt
+          ? `二次修改完成，新按最低档入库 ${savedCnt} 项${loreNote}；可点「🪄 二次修改」继续改`
+          : `二次修改完成${loreNote}；可点「🪄 二次修改」继续改`, 4600);
+      } finally {
+        setBusy(false, el);
+      }
+      break;
+    }
+    case 'ai-revise-clear': {
+      const ta = UI.root.querySelector('[data-ai-revise]');
+      if (ta) {
+        ta.value = '';
+        if (typeof ta.focus === 'function') ta.focus();
       }
       break;
     }
@@ -15948,6 +16371,8 @@ async function onAction(act, el) {
       if (!p) { toast('找不到该预设'); break; }
       const loaded = startPresetToBundle(p);
       renderAll(loaded);
+      UI.state.aiReviseRounds = 0;
+      setAiReviseStatus('已载入 · 可二次修改');
       switchTab('sheet');
       toast('已载入开局：' + p.name, 2800);
       break;
@@ -16424,6 +16849,8 @@ async function onAction(act, el) {
         ? startPresetToBundle(b._sourcePreset)
         : createBlankOpening({ talent: 'cs_putong' });
       renderAll(fresh);
+      UI.state.aiReviseRounds = 0;
+      setAiReviseStatus('基于当前开局');
       toast((b && b._sourcePreset) ? '已还原成预设初始结果' : '已重置为空白自定义开局', 2800);
       break;
     }
@@ -17406,6 +17833,7 @@ const DestinyOpening = {
   getLastLlmError,
   ai: {
     generateFullOpening: generateFullOpeningWithAI,
+    reviseOpening: reviseOpeningWithAI,
     forgeItem: forgeZaowuItemWithAI,
     generatePartner: generatePartnerWithAI,
     generateCharacter: generateCharacterProfileWithAI,
