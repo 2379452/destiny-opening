@@ -1,5 +1,5 @@
 /* =============================================================
- * 命定开局生成器 / Destiny Opening Forge v2.10.0
+ * 命定开局生成器 / Destiny Opening Forge v2.11.1
  * 世界观：命定之诗与黄昏之歌 v4.3（复兴纪元 488 · 阿斯塔利亚）
  *
  * 扩展用法：整个文件夹放进
@@ -17,11 +17,12 @@
 /* =============================================================
  * 00_data.js · 数据池
  * 世界观：命定之诗与黄昏之歌 v4.3（复兴纪元 488 年 · 阿斯塔利亚）
- * 数值口径全部取自世界书《生命层级与社会阶级》《角色辅助指导》
- * 《核心数值总表》《品质效果限定规则》《经济价格指南》
+ * 数值口径取自《生命层级与社会阶级》《角色辅助指导》及启用的外挂 DLC：
+ * 4.3.4战斗协议《核心数值表》《品质效果限定规则》，
+ * 经济价格修正补丁(5x3-无芯之花)（取代本体《经济价格指南》）
  * ============================================================= */
 
-const VERSION = '2.10.0';
+const VERSION = '2.11.1';
 
 /* 原生自定义开局 1.2.5 同品质最低档转生点消耗与默认资源基址 */
 const CUSTOM_START_DEFAULT_ASSET_BASE = 'https://cdn.poem-of-destiny.com/assets/1.2.5/frontend';
@@ -246,10 +247,10 @@ const RACES = [
   },
 ];
 
-/* 地域：货币、物价、城市、场所、感官素材 ---------------------- */
+/* 地域：货币统一 Z、物价、城市、场所、感官素材 ---------------------- */
 const REGIONS = [
   {
-    id: 'empire', tags: ['urban', 'inland'], 大陆: '阿斯塔利亚', 方位: '中东部腹地', 势力: '奥古斯提姆帝国', 货币: '帝冕币',
+    id: 'empire', tags: ['urban', 'inland'], 大陆: '阿斯塔利亚', 方位: '中东部腹地', 势力: '奥古斯提姆帝国', 货币: 'Z',
     物价: 1.0, 城市: ['灰石镇', '铁犁城', '白杨渡', '圣赫兰'], 危险: '低',
     场所: ['冒险者公会大厅', '麦穗酒馆', '集市广场', '旧城区', '城郊磨坊', '北门哨卡'],
     天气: ['细雨刚停', '薄雾未散', '干冷的晴风', '阴云压城'],
@@ -260,7 +261,7 @@ const REGIONS = [
     传闻: '帝国的粮价又涨了一成，商会正在囤粮',
   },
   {
-    id: 'grass', tags: ['wild'], 大陆: '阿斯塔利亚', 方位: '西部边陲', 势力: '兽族联盟', 货币: '兽盟币',
+    id: 'grass', tags: ['wild'], 大陆: '阿斯塔利亚', 方位: '西部边陲', 势力: '兽族联盟', 货币: 'Z',
     物价: 0.85, 城市: ['白鬃营', '鹿蹄镇', '风语集市'], 危险: '中',
     场所: ['兽皮帐篷', '篝火营地', '猎场外缘', '旅商驿站', '部族祭坛'],
     天气: ['长风刮得人睁不开眼', '草浪被压得倒伏', '草原上的云影走得飞快'],
@@ -271,7 +272,7 @@ const REGIONS = [
     传闻: '联盟的巡边队和帝国前哨又对上了',
   },
   {
-    id: 'sorent', tags: ['coast', 'urban'], 大陆: '阿斯塔利亚', 方位: '东南沿海', 势力: '索伦蒂斯王国', 货币: '珍珠币',
+    id: 'sorent', tags: ['coast', 'urban'], 大陆: '阿斯塔利亚', 方位: '东南沿海', 势力: '索伦蒂斯王国', 货币: 'Z',
     物价: 1.1, 城市: ['珍珠港', '潮汐城', '盐角镇'], 危险: '中',
     场所: ['港务所', '渔市', '灯塔', '走私仓库', '水手酒馆'],
     天气: ['海雾贴着地面走', '光白晃晃地晃眼', '雨来得快去得也快'],
@@ -282,7 +283,7 @@ const REGIONS = [
     传闻: '碎星群岛那边又有船队失联了',
   },
   {
-    id: 'sahra', tags: ['desert', 'urban'], 大陆: '阿斯塔利亚', 方位: '中南部', 势力: '萨赫拉联邦', 货币: '帝冕币',
+    id: 'sahra', tags: ['desert', 'urban'], 大陆: '阿斯塔利亚', 方位: '中南部', 势力: '萨赫拉联邦', 货币: 'Z',
     物价: 0.9, 城市: ['金砂城', '绿洲驿', '镀金堡'], 危险: '高',
     场所: ['沙市', '水井广场', '商队驿馆', '盐棚', '驼队集结点'],
     天气: ['热浪把远处的城压成一条线', '沙尘打在脸上生疼', '昼夜温差大得反常'],
@@ -293,7 +294,7 @@ const REGIONS = [
     传闻: '鹰之山脉的隘口被沙匪封了三天',
   },
   {
-    id: 'vania', tags: ['urban', 'mountain'], 大陆: '阿斯塔利亚', 方位: '中部', 势力: '翼民圣国梵尼亚', 货币: '圣羽币',
+    id: 'vania', tags: ['urban', 'mountain'], 大陆: '阿斯塔利亚', 方位: '中部', 势力: '翼民圣国梵尼亚', 货币: 'Z',
     物价: 1.25, 城市: ['圣阶镇', '云梯城'], 危险: '中',
     场所: ['朝圣阶梯', '浮岛码头', '圣堂侧廊', '山麓集市', '裁判所门外'],
     天气: ['云在脚下流', '风里有焚香', '光薄得像纸'],
@@ -304,7 +305,7 @@ const REGIONS = [
     传闻: '裁判所最近在查一批“伪圣迹”，牵连了不少商队',
   },
   {
-    id: 'north', tags: ['coast', 'cold', 'urban'], 大陆: '阿斯塔利亚', 方位: '北部', 势力: '诺斯加德联盟', 货币: '诺斯盾',
+    id: 'north', tags: ['coast', 'cold', 'urban'], 大陆: '阿斯塔利亚', 方位: '北部', 势力: '诺斯加德联盟', 货币: 'Z',
     物价: 1.05, 城市: ['霜港', '白鲸湾', '长船镇'], 危险: '中',
     场所: ['船坞', '鳕鱼酒馆', '海图行', '鱼市', '码头瞭望台'],
     天气: ['冷得呼吸成霜', '海雾夹着雪粒', '天光低低地挂着'],
@@ -315,7 +316,7 @@ const REGIONS = [
     传闻: '北海的航线上多了些没有旗号的船',
   },
   {
-    id: 'exile', tags: ['cold', 'wild'], 大陆: '阿斯塔利亚', 方位: '北部极境', 势力: '放逐之地', 货币: '诺斯盾',
+    id: 'exile', tags: ['cold', 'wild'], 大陆: '阿斯塔利亚', 方位: '北部极境', 势力: '放逐之地', 货币: 'Z',
     物价: 1.4, 城市: ['冻港', '遗誓营'], 危险: '极高',
     场所: ['冰屋', '哨塔', '冻土商栈', '旧矿道口'],
     天气: ['雪把一切都盖住了', '风像刀子', '风雪在头顶打着旋'],
@@ -326,7 +327,7 @@ const REGIONS = [
     传闻: '有队伍在冰原深处看见了不该有的城',
   },
   {
-    id: 'forest', tags: ['urban', 'forest'], 大陆: '阿斯塔利亚', 方位: '南部', 势力: '精灵王庭卢森提亚', 货币: '星冠币',
+    id: 'forest', tags: ['urban', 'forest'], 大陆: '阿斯塔利亚', 方位: '南部', 势力: '精灵王庭卢森提亚', 货币: 'Z',
     物价: 1.2, 城市: ['银叶城', '月泉'], 危险: '中',
     场所: ['世界树根', '奥术学院外庭', '林间市集', '弓术场', '月泉浴场'],
     天气: ['光从叶隙里漏下来', '雨声被树冠滤得很轻', '有萤火在叶间浮'],
@@ -337,7 +338,7 @@ const REGIONS = [
     传闻: '王庭在核验一份来历不明的血脉谱系',
   },
   {
-    id: 'valentia', tags: ['coast', 'forest'], 大陆: '阿斯塔利亚', 方位: '最南', 势力: '要塞都市诺瓦·瓦伦蒂亚', 货币: '珍珠币',
+    id: 'valentia', tags: ['coast', 'forest'], 大陆: '阿斯塔利亚', 方位: '最南', 势力: '要塞都市诺瓦·瓦伦蒂亚', 货币: 'Z',
     物价: 1.15, 城市: ['诺瓦·瓦伦蒂亚', '雨根镇'], 危险: '高',
     场所: ['树冠栈道', '要塞集市', '伐木营', '地城入口登记处'],
     天气: ['终年湿冷，雨是斜的', '雾从树根往上冒', '闷得像在锅底'],
@@ -348,7 +349,7 @@ const REGIONS = [
     传闻: '地城第七层以下最近“活”了',
   },
   {
-    id: 'brance', tags: ['coast', 'urban'], 大陆: '阿斯塔利亚', 方位: '东部沿海', 势力: '伯伦斯法环雾晶港', 货币: '各势力货币',
+    id: 'brance', tags: ['coast', 'urban'], 大陆: '阿斯塔利亚', 方位: '东部沿海', 势力: '伯伦斯法环雾晶港', 货币: 'Z',
     物价: 1.3, 城市: ['雾晶港', '索桥镇'], 危险: '中',
     场所: ['学院区', '蒸汽码头', '拍卖行', '登记处', '机械工坊'],
     天气: ['雾里浮着光尘', '汽笛一响就起雾', '空气里有煤和金属'],
@@ -359,7 +360,7 @@ const REGIONS = [
     传闻: '法环在为一台“不该造出来的机器”吵架',
   },
   {
-    id: 'dae', tags: ['urban', 'inland'], 大陆: '东方大陆', 方位: '西陲关塞与内陆腹地', 势力: '大渊王朝', 货币: '灵石币',
+    id: 'dae', tags: ['urban', 'inland'], 大陆: '东方大陆', 方位: '西陲关塞与内陆腹地', 势力: '大渊王朝', 货币: 'Z',
     物价: 0.75, 城市: ['西极关', '云台城', '大渊边城', '望川府', '青石渡'], 危险: '中',
     场所: ['关市', '茶楼', '镖局', '驿站', '城门税卡', '书院', '茶肆', '药铺', '码头市集', '城隍庙会'],
     天气: ['风里带沙', '关外的日头硬', '雨点敲瓦', '雾从江面漫上来', '春雨细密'],
@@ -558,15 +559,16 @@ const HOOKS = [
 
 /* 规则源：外挂 DLC（v1.1 起默认使用）
  * - 核心数值表 / 品质效果限定：4.3.4战斗协议.json
- *   [WS][DLC][扩展][更复杂与全面的战斗协议][核心数值表] / [品质效果限定]（v1.3.42）
+ *   [WS][DLC][扩展][更复杂与全面的战斗协议][核心数值表] / [品质效果限定]（v1.3.50）
  * - 经济价格指南：超凡认知与魔导工艺与dlc.json
- *   [DLC][扩展][经济价格修正补丁Remake][!经济价格修正补丁]经济价格修正补丁
+ *   [DLC][扩展][经济价格修正补丁Remake][!经济价格修正补丁]经济价格修正补丁(5x3-无芯之花)
+ *   （取代 [本体][额外设定]经济价格指南）
  * ------------------------------------------------------------------ */
 const RULES = {
   source: {
     core: 'DLC · 4.3.4 战斗协议 · 核心数值表',
     quality: 'DLC · 4.3.4 战斗协议 · 品质效果限定',
-    economy: 'DLC · 经济价格修正补丁 Remake',
+    economy: 'DLC · 经济价格修正补丁(5x3-无芯之花)',
   },
   /* 普：词条上限 1；固定伤害 +[5-20]；固定减伤 +[3-10]；百分比 +[3-5]%；
    *     资源 +[45-75]（消耗品 ×2 → +[90-150]）；豁免基础 DC 0；位移 1；
@@ -574,19 +576,23 @@ const RULES = {
   quality: {
     普通: { words: 1, fixedDamage: [5, 20], fixedReduce: [3, 10], percent: [3, 5], resource: [45, 75], consumable: [90, 150], dc: 0, move: 1 },
   },
-  /* DLC 阶级经济模型：日常随身限额（Z） */
+  /* DLC 阶级经济模型（经济价格修正补丁 5x3-无芯之花）：日常随身限额（Z） */
   cash: {
-    noble: [1000, 5000],
-    burgher: [200, 500],
-    commoner: [20, 100],
-    slave: [0, 5],
-    landless: [0, 20],
+    hegemon: [500000, 2000000],   // 超级霸权统治者
+    regional: [200000, 500000],   // 区域强权统治者
+    ruler: [20000, 100000],       // 独立邦国统治者/大贵族
+    noble: [10000, 50000],        // 贵族/大师工匠/行省长官
+    merchant: [1000, 5000],       // 富商/低级贵族/专家工匠/高级官员
+    burgher: [200, 500],          // 普通工匠/商人/中产/普通官员
+    commoner: [20, 100],          // 平民
+    slave: [0, 5],                // 奴隶/底层
   },
+  /* 货币口径统一为 Z，不随地域变更 */
   currency: {
-    empire: '帝冕币', sahra: '帝冕币', dae: '灵石币', dae_in: '灵石币',
-    grass: '兽盟币', vania: '圣羽币', forest: '星冠币',
-    north: '诺斯盾', exile: '诺斯盾', sorent: '珍珠币',
-    brance: '各势力货币', valentia: '珍珠币',
+    empire: 'Z', sahra: 'Z', dae: 'Z', dae_in: 'Z',
+    grass: 'Z', vania: 'Z', forest: 'Z',
+    north: 'Z', exile: 'Z', sorent: 'Z',
+    brance: 'Z', valentia: 'Z',
   },
 };
 
@@ -8096,6 +8102,34 @@ const FOE_SINGLE_TARGETS = [
   { id: 'background', label: '开局剧情', placeholder: '例如：雨夜客栈偶遇神秘商队，结合当前主角与装备展开第二人称开场' },
 ];
 
+function foeOpeningBriefLines(preset) {
+  const p = preset || {};
+  const ch = p.character || {};
+  const lines = [
+    `主角：${ch.name || '未命名'} · ${ch.gender || '男'} · ${ch.age || 18}岁 · ${ch.race || '人类'} · ${ch.identity || '平民'} · Lv.${ch.level || 1}（${ch.talentLevel || '普通'}）`,
+  ];
+  const addList = (arr, label) => {
+    if (!Array.isArray(arr) || !arr.length) return;
+    const names = arr.slice(0, 8).map(x => (x && x.name) || '').filter(Boolean).join('、');
+    lines.push(`${label} ${arr.length} 项${names ? '：' + names : ''}${arr.length > 8 ? '…' : ''}`);
+  };
+  addList(p.equipments, '装备');
+  addList(p.items, '道具');
+  addList(p.assets, '资产');
+  addList(p.skills, '技能');
+  addList(p.partners, '伙伴');
+  const asc = ch.登神长阶 || ch.stairway;
+  if (asc && (asc.是否开启 || asc.isOpen)) {
+    const laws = asc.法则 || asc.law || {};
+    lines.push(`登神长阶：神位「${asc.神位 || asc.godHead || '未填'}」，法则 ${Object.keys(laws).length} 条`);
+  }
+  if (p.background && p.background.description) {
+    const desc = String(p.background.description);
+    lines.push(`开局剧情：${desc.slice(0, 100)}${desc.length > 100 ? '…' : ''}`);
+  }
+  return lines.join('\n');
+}
+
 class FoeAiStudioModal {
   constructor(enhancer) {
     this.enh = enhancer;
@@ -8129,6 +8163,13 @@ class FoeAiStudioModal {
       presetName: '',
       reviseText: '',
       reviseRounds: 0,
+    };
+
+    this.revise = {
+      text: '',
+      rounds: 0,
+      baseName: '',
+      lastInstruction: '',
     };
 
     this.single = {
@@ -8165,7 +8206,8 @@ class FoeAiStudioModal {
     this.dlg = dlg;
     this.closeCurrent = dlg.close;
 
-    if (this.opening.learnNative && !this.opening.nativeData && !this.opening.nativeLoading) {
+    if ((this.tab === 'opening' || this.tab === 'single')
+      && this.opening.learnNative && !this.opening.nativeData && !this.opening.nativeLoading) {
       this.loadNativePresets(false);
       return;
     }
@@ -8232,12 +8274,18 @@ class FoeAiStudioModal {
     [
       ['opening', '✨ 完整开局'],
       ['single', '🧩 单项生成'],
+      ['revise', '🪄 二次修改'],
       ['api', '⚙ 接口与世界书'],
     ].forEach(([id, label]) => {
       const btn = foeBtn(doc, label, () => {
         if (this.busy) return;
         this.tab = id;
         if (id === 'api' && !this.loreInfo && !this.loreLoading) this.refreshLoreInfo();
+        if ((id === 'opening' || id === 'single')
+          && this.opening.learnNative && !this.opening.nativeData && !this.opening.nativeLoading) {
+          this.loadNativePresets(false);
+          return;
+        }
         this.render();
       }, 'foe-ai-tab' + (this.tab === id ? ' active' : ''));
       tabBar.append(btn);
@@ -8256,6 +8304,7 @@ class FoeAiStudioModal {
 
     if (this.tab === 'opening') this.renderOpeningTab(body, footer);
     else if (this.tab === 'single') this.renderSingleTab(body, footer);
+    else if (this.tab === 'revise') this.renderReviseTab(body, footer);
     else this.renderApiTab(body, footer);
   }
 
@@ -8452,7 +8501,7 @@ class FoeAiStudioModal {
       const actRow = foeEl(doc, 'div', 'foe-ai-row');
       actRow.append(
         foeBtn(doc, '⚡ 应用到当前界面', () => this.enh.attempt(() => {
-          const r = applyToCustomStart(p, { autoFitPoints: st.autoFitPoints });
+          const r = applyToCustomStart(p, { autoFitPoints: st.autoFitPoints, enhancer: this.enh });
           if (r.ok) {
             this.notice('已应用 AI 生成开局到当前界面', 'success');
             this.dlg.close();
@@ -8486,7 +8535,7 @@ class FoeAiStudioModal {
     const r = await saveStartPreset(preset);
     if (!r.ok) { this.notice('保存预设失败：' + r.reason, 'error'); return; }
     if (andApply) {
-      const ar = applyToCustomStart(preset, { autoFitPoints: this.opening.autoFitPoints });
+      const ar = applyToCustomStart(preset, { autoFitPoints: this.opening.autoFitPoints, enhancer: this.enh });
       if (!ar.ok) { this.notice(ar.reason, 'error'); return; }
       this.notice(`已应用并存为开局预设「${r.preset.name}」`, 'success');
       if (this.dlg) this.dlg.close();
@@ -8529,7 +8578,7 @@ class FoeAiStudioModal {
         this.enh.refresh();
         const loreNote = r.loreRoute && r.loreRoute.pickedCount ? `，带上世界书 ${r.loreRoute.pickedCount} 条` : '';
         if (st.autoApply) {
-          const ar = applyToCustomStart(r.preset, { autoFitPoints: st.autoFitPoints });
+          const ar = applyToCustomStart(r.preset, { autoFitPoints: st.autoFitPoints, enhancer: this.enh });
           if (ar && ar.ok) {
             this.notice(`生成成功！已存入自定义类 ${r.librarySave ? r.librarySave.savedCount : 0} 项并回填界面${loreNote}`, 'success');
           } else {
@@ -8590,7 +8639,7 @@ class FoeAiStudioModal {
         const savedCnt = r.librarySave && r.librarySave.savedToStorage ? (Number(r.librarySave.savedCount) || 0) : 0;
         const loreNote = r.loreRoute && r.loreRoute.pickedCount ? `，带上世界书 ${r.loreRoute.pickedCount} 条` : '';
         if (st.autoApply) {
-          const ar = applyToCustomStart(r.preset, { autoFitPoints: st.autoFitPoints });
+          const ar = applyToCustomStart(r.preset, { autoFitPoints: st.autoFitPoints, enhancer: this.enh });
           if (ar && ar.ok) {
             this.notice(`二次修改成功（第 ${st.reviseRounds} 轮）！已按最低档入库 ${savedCnt} 项并回填界面${loreNote}`, 'success');
           } else {
@@ -8610,6 +8659,122 @@ class FoeAiStudioModal {
       this.abortCtrl = null;
       if (this.dlg) this.render();
     }
+  }
+
+  captureCurrentOpeningForRevise() {
+    if (!this.enh || !this.enh.character) {
+      return { ok: false, reason: '未检测到打开的自定义开局界面' };
+    }
+    if (typeof capturePresetFromCustomStartStore !== 'function') {
+      return { ok: false, reason: '当前版本不支持读取自定义开局界面' };
+    }
+    return capturePresetFromCustomStartStore(this.enh, this.revise.baseName || '当前自定义开局');
+  }
+
+  async runReviseCurrent() {
+    if (this.busy) return;
+    if (this.providerReady().id === 'none') {
+      this.notice('请先在「接口与世界书」页配置模型或切到酒馆连接预设/主 API', 'warning');
+      this.tab = 'api';
+      if (!this.loreInfo && !this.loreLoading) this.refreshLoreInfo();
+      this.render();
+      return;
+    }
+    const st = this.revise;
+    const instruction = String(st.text || '').trim();
+    if (!instruction) {
+      this.notice('请先填写二次修改要求', 'warning');
+      this.render();
+      return;
+    }
+    const cap = this.captureCurrentOpeningForRevise();
+    if (!cap.ok) {
+      this.notice(cap.reason || '未检测到当前自定义开局界面', 'warning');
+      this.render();
+      return;
+    }
+    this.busy = true;
+    this.busyKind = 'revise-current';
+    this.abortCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    this.render();
+    try {
+      const r = await reviseOpeningWithAI(cap.preset, instruction, {
+        saveToLibrary: true,
+        useLowestCost: true,
+        signal: this.abortCtrl ? this.abortCtrl.signal : undefined,
+      });
+      if (!r.ok) {
+        this.notice('二次修改失败：' + r.reason, 'error');
+      } else {
+        st.baseName = (r.preset && r.preset.name) || st.baseName;
+        st.text = '';
+        st.rounds = (Number(st.rounds) || 0) + 1;
+        st.lastInstruction = instruction;
+        const ar = applyToCustomStart(r.preset, { autoFitPoints: true, enhancer: this.enh });
+        const savedCnt = r.librarySave && r.librarySave.savedToStorage ? (Number(r.librarySave.savedCount) || 0) : 0;
+        const loreNote = r.loreRoute && r.loreRoute.pickedCount ? `，带上世界书 ${r.loreRoute.pickedCount} 条` : '';
+        if (ar && ar.ok) {
+          this.notice(`二次修改成功（第 ${st.rounds} 轮）！已按最低档入库 ${savedCnt} 项并回填当前自定义开局界面${loreNote}`, 'success');
+        } else {
+          this.notice(`二次修改已生成，但回填当前界面失败：${(ar && ar.reason) || '未知原因'}`, 'warning');
+        }
+      }
+    } catch (e) {
+      if (!(e && e.name === 'AbortError')) {
+        this.notice('二次修改出错：' + (e && e.message ? e.message : e), 'error');
+      }
+    } finally {
+      this.busy = false;
+      this.busyKind = '';
+      this.abortCtrl = null;
+      if (this.dlg) this.render();
+    }
+  }
+
+  renderReviseTab(body, footer) {
+    const doc = this.doc;
+    const st = this.revise;
+    const card = foeEl(doc, 'div', 'foe-ai-card');
+    const head = foeEl(doc, 'div', 'foe-ai-cardhead');
+    head.append(
+      foeEl(doc, 'b', '', '🪄 二次修改当前自定义开局'),
+      foeEl(doc, 'span', 'foe-ai-badge' + (st.rounds ? ' ok' : ''), st.rounds ? `已改 ${st.rounds} 轮` : '以当前界面为底稿')
+    );
+    card.append(head);
+    card.append(foeEl(doc, 'p', 'foe-muted', '直接修改当前自定义开局页面：AI 会读取下方当前界面内容作为底稿，按你的要求重写并自动回填当前界面。未提到的角色、装备、道具、技能、资产、伙伴、剧情与登神长阶尽量保持原样；修改后的造物仍按同品质最低档入库，可连续多轮修改。'));
+
+    const cap = this.captureCurrentOpeningForRevise();
+    if (!cap.ok) {
+      card.append(foeEl(doc, 'p', 'foe-message foe-muted', cap.reason || '未检测到当前自定义开局界面'));
+    } else {
+      card.append(foeEl(doc, 'div', 'foe-message foe-muted', foeOpeningBriefLines(cap.preset)));
+      const det = foeEl(doc, 'details');
+      det.append(
+        foeEl(doc, 'summary', 'foe-muted', '查看当前界面将提交给 AI 的 JSON'),
+        foeEl(doc, 'pre', 'foe-ai-json', JSON.stringify(cap.preset, null, 2))
+      );
+      card.append(det);
+    }
+
+    const ta = foeEl(doc, 'textarea', 'foe-textarea');
+    ta.placeholder = '例如：把主角改成精灵女性 Lv.5；剧情改成雨夜逃亡；保留现有装备，只把武器换成霜语长剑';
+    ta.value = st.text || '';
+    ta.addEventListener('input', () => { st.text = ta.value; });
+    card.append(this.makeField('修改要求', ta, '提交后会以当前界面为底稿重写，并自动回填当前自定义开局；可连续多轮修改。'));
+    if (st.lastInstruction) {
+      const last = String(st.lastInstruction);
+      card.append(foeEl(doc, 'div', 'foe-muted', `✓ 上轮已完成（第 ${st.rounds} 轮）：${last.slice(0, 60)}${last.length > 60 ? '…' : ''}`));
+    }
+    body.append(card);
+
+    if (this.busy) {
+      footer.append(foeBtn(doc, '取消修改', () => { this.cancelBusy(); this.render(); }));
+    }
+    const runBtn = foeBtn(doc, this.busy && this.busyKind === 'revise-current'
+      ? '⏳ AI 正在二次修改…'
+      : '🪄 AI 二次修改并回填当前界面', () => this.runReviseCurrent(), 'foe-primary');
+    runBtn.disabled = this.busy;
+    footer.append(runBtn, foeBtn(doc, '关闭', () => this.dlg.close()));
   }
 
   renderSingleTab(body, footer) {
@@ -9087,7 +9252,7 @@ const FOE_STYLE_TEXT = `
 .foe-ai-chk input { width:16px; height:16px; accent-color:var(--title-color, #5c4033); }
 .foe-preset-list { max-height:220px; overflow:auto; margin-top:6px; padding-right:4px; }
 .foe-ai-json { max-height:220px; overflow:auto; padding:8px 10px; border:1px solid var(--border-color, #d4c4b0); border-radius:4px; background:var(--primary-bg, #f5efe6); color:var(--text-color, #3a3a3a); font-family:var(--font-mono, monospace); font-size:.76rem; white-space:pre-wrap; overflow-wrap:anywhere; }
-.foe-inline-ai-bar, .foe-form-ai-bar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding:8px 12px; margin-bottom:12px; border:1px dashed var(--border-color-strong, #8b7355); border-radius:var(--radius-md, 6px); background:var(--input-bg, rgba(255,249,240,.85)); }
+.foe-inline-ai-bar, .foe-inline-revise-bar, .foe-form-ai-bar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding:8px 12px; margin-bottom:12px; border:1px dashed var(--border-color-strong, #8b7355); border-radius:var(--radius-md, 6px); background:var(--input-bg, rgba(255,249,240,.85)); }
 .foe-inline-ai-label { font-size:.84rem; font-weight:600; color:var(--title-color, #5c4033); }
 .foe-inline-ai-acts { display:flex; flex-wrap:wrap; gap:6px; }
 .foe-lib-toolbar { grid-column:1 / -1; flex:0 0 100%; width:100%; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding:8px 10px; border:1px dashed var(--border-color-strong, #8b7355); border-radius:var(--radius-md, 6px); background:var(--input-bg, rgba(255,249,240,.8)); box-sizing:border-box; }
@@ -9095,7 +9260,7 @@ const FOE_STYLE_TEXT = `
 .foe-bg-ai-head label { margin-bottom:0; }
 @media (max-width:768px) {
   .header-controls .control-buttons { flex-wrap:wrap; gap:6px; }
-  .foe-template-button, .foe-forge-button, .foe-ai-button { min-height:38px; padding:6px 10px; font-size:.85rem; }
+  .foe-template-button, .foe-forge-button, .foe-ai-button, .foe-revise-button { min-height:38px; padding:6px 10px; font-size:.85rem; }
   .foe-overlay { padding:8px; }
   .foe-dialog { max-height:95vh; width:96vw; }
   .foe-dialog-body, .foe-dialog-header, .foe-dialog-footer { padding:12px 14px; }
@@ -9630,6 +9795,17 @@ class FatedOpeningEnhancer {
       basicInfoEl.prepend(bar);
     }
 
+    if (basicInfoEl && !basicInfoEl.querySelector('.foe-inline-revise-bar')) {
+      const bar = this.ownedNode(foeEl(this.doc, 'div', 'foe-inline-revise-bar'));
+      const lbl = foeEl(this.doc, 'span', 'foe-inline-ai-label', '🪄 二次修改当前开局（AI 以界面当前内容为底稿 · 修改后自动回填）');
+      const acts = foeEl(this.doc, 'div', 'foe-inline-ai-acts');
+      acts.append(foeBtn(this.doc, '🪄 AI 二次修改', () => this.openAiStudio('revise'), 'foe-primary'));
+      bar.append(lbl, acts);
+      const aiBar = basicInfoEl.querySelector('.foe-inline-ai-bar');
+      if (aiBar && aiBar.parentNode === basicInfoEl) aiBar.after(bar);
+      else basicInfoEl.prepend(bar);
+    }
+
     const headerBtns = this.doc.querySelector('.header-controls .control-buttons');
     if (headerBtns) {
       const sample = headerBtns.querySelector('.preset-button');
@@ -9640,11 +9816,19 @@ class FatedOpeningEnhancer {
         if (sample) sample.after(this.ownedNode(foeCopyVueLook(aiBtn, sample)));
         else headerBtns.append(this.ownedNode(aiBtn));
       }
+      if (!headerBtns.querySelector('.foe-revise-button')) {
+        const reviseBtn = foeBtn(this.doc, '', () => this.openAiStudio('revise'), 'foe-revise-button');
+        reviseBtn.append(foeIcon(this.doc, 'fa-pen-to-square'), foeEl(this.doc, 'span', 'button-text', '二次修改'));
+        reviseBtn.title = '用一句话让 AI 修改当前自定义开局（保留未提到的内容，修改后自动回填界面）';
+        const anchor = headerBtns.querySelector('.foe-ai-button') || sample;
+        if (anchor) anchor.after(this.ownedNode(foeCopyVueLook(reviseBtn, sample)));
+        else headerBtns.append(this.ownedNode(reviseBtn));
+      }
       if (!headerBtns.querySelector('.foe-template-button')) {
         const tplBtn = foeBtn(this.doc, '', () => this.manager.open(), 'foe-template-button');
         tplBtn.append(foeIcon(this.doc, 'fa-layer-group'), foeEl(this.doc, 'span', 'button-text', '开局模板插件'));
         tplBtn.title = '开局模板插件';
-        const anchor = headerBtns.querySelector('.foe-ai-button') || sample;
+        const anchor = headerBtns.querySelector('.foe-revise-button') || headerBtns.querySelector('.foe-ai-button') || sample;
         if (anchor) anchor.after(this.ownedNode(foeCopyVueLook(tplBtn, sample)));
         else headerBtns.append(this.ownedNode(tplBtn));
       }
@@ -12403,8 +12587,7 @@ function getCustomStartStatus() {
   };
 }
 
-function captureFromCustomStart(name) {
-  const enh = typeof getActiveCustomStartEnhancer === 'function' ? getActiveCustomStartEnhancer() : null;
+function capturePresetFromCustomStartStore(enh, name) {
   if (!enh || !enh.character) return { ok: false, reason: '未检测到打开的「自定义开局」界面' };
   const store = enh.character;
   const c = cloneJson(store.character || {});
@@ -12419,6 +12602,11 @@ function captureFromCustomStart(name) {
     background: store.selectedBackground ? cloneJson(store.selectedBackground) : null,
   });
   return { ok: true, preset, bundle: startPresetToBundle(preset) };
+}
+
+function captureFromCustomStart(name) {
+  const enh = typeof getActiveCustomStartEnhancer === 'function' ? getActiveCustomStartEnhancer() : null;
+  return capturePresetFromCustomStartStore(enh, name);
 }
 
 function mapCharFieldsForCustomStartUI(charSrc) {
@@ -12535,7 +12723,7 @@ function buildCustomStartContextSummary(opts) {
 
 function applyToCustomStart(presetOrBundle, opts) {
   opts = opts || {};
-  const enh = typeof getActiveCustomStartEnhancer === 'function' ? getActiveCustomStartEnhancer() : null;
+  const enh = opts.enhancer || (typeof getActiveCustomStartEnhancer === 'function' ? getActiveCustomStartEnhancer() : null);
   if (!enh || !enh.character) return { ok: false, reason: '当前没有打开「自定义开局」界面（请先切到自定义开局消息）' };
   const preset = presetOrBundle && presetOrBundle.hero
     ? bundleToStartPreset(presetOrBundle)
@@ -17959,6 +18147,7 @@ const DestinyOpening = {
     toBundle: startPresetToBundle,
     status: getCustomStartStatus,
     capture: captureFromCustomStart,
+    captureFromStore: capturePresetFromCustomStartStore,
     applyToUI: applyToCustomStart,
     applyCharacterToUI: applyCharacterOnlyToCustomStart,
     contextSummary: buildCustomStartContextSummary,

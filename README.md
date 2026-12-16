@@ -1,6 +1,8 @@
-# 🜁 命定开局生成器 Destiny Opening Forge v2.10.0
+# 🜁 命定开局生成器 Destiny Opening Forge v2.11.1
 
 面向《命定之诗与黄昏之歌 v4.3》的**全能开局工作台（手机端优先设计 · 全面融合原版自定义开局界面）**：
+- **内置经济规则同步（v2.11.1）**：内置阶级现金流改用启用的外挂 DLC《经济价格修正补丁(5x3-无芯之花)》（取代本体《经济价格指南》），随身上限覆盖从超级霸权统治者到奴隶/底层 8 档；内置地域与货币字段统一为 **Z**。
+- **自定义开局页面内置二次修改（v2.11.0）**：自定义开局页面顶部新增 **🪄 二次修改** 按钮，基础设定区新增 **🪄 二次修改当前开局** 操作栏；点击直接打开 AI 工作台的「🪄 二次修改」页签，以**页面当前主角、装备、道具、资产、技能、伙伴与剧情**为底稿，填写一句话要求后由 AI 重写并自动回填当前界面，可连续多轮。未提到的内容尽量保持原样，修改后的造物仍按同品质最低档入库；内嵌工作台也新增独立的「🪄 二次修改」页签。
 - **AI 开局二次修改（v2.10.0）**：完整开局生成后，在「造物 → 开局拼接」AI 卡片下方填写「修改要求」即可让 AI 以当前开局为底稿再改一轮；「面板」页新增 **🪄 二次修改** 按钮，一键跳回并聚焦修改框；内嵌的「✨ AI 自助生成」工作台在生成结果卡片中同样提供。支持连续多轮修改，未提到的角色、装备、道具、技能、资产、伙伴、剧情与登神长阶尽量保持原样；修改后的造物仍按同品质最低档入库，并保持 Lv.25 第七层级与登神长阶合规。`DestinyOpening.ai.reviseOpening(current, changes, opts)` 可直接调用。
 - **登神长阶部件单独收藏（v2.9.0）**：登神长阶的**要素 / 权能 / 法则 / 神国 / 神位**现在可以**单独收藏**——编辑器里每条要素 / 权能 / 法则右侧有 ⭐，神位与神国各有单独收藏按钮；「从 MVU 状态栏收藏」的登神长阶卡片会把整套拆成部件逐条列出（支持「拆件全部收藏」），主角和 NPC 都能拆。收藏库可按 **全部 / 整套 / 要素 / 权能 / 法则 / 神国 / 神位** 筛选，部件可单独「拼入」：能力会追加或覆盖同名条目，神国 / 神位直接替换，不会清空整套登神长阶。
 - **MVU 收藏支持主角与 NPC（v2.8.0）**：造物页「从 MVU 状态栏收藏」新增**收藏对象**下拉，可在**主角**与关系列表里的**每个 NPC** 之间切换；主角与 NPC 的**装备 / 道具 / 技能 / 资产 / 登神长阶**都能逐条或整类收藏。NPC 的登神长阶会带来源名进入「登神长阶收藏库」（如「芙蕾雅 · 暗影裁决」），同名神位不会互相覆盖；登神长阶收藏栏也新增「⭐ 收藏聊天中的主角登神长阶」，可直接抓取当前楼层主角的登神长阶。状态栏浮窗「⭐ 收藏到造物库」同步支持这套切换。
@@ -59,8 +61,9 @@
    - 开局拼接页的「已选」区按上方的分类按钮过滤：点装备只显示已选装备，点技能只显示已选技能，其余类别（含登神长阶）隐藏；
    - 开局拼接页的「登神长阶」单独一栏：展开即可编辑要素 / 权能 / 法则 / 神国 / 神位，并在同一栏的收藏库中整套收藏、载入或拼入开局；每条要素 / 权能 / 法则右侧的 ⭐ 可单独收藏该条，神位 / 神国也有单独收藏按钮，收藏库可按部件类型筛选并单独「拼入」。
 4. **AI 生成后的二次修改**：
+   - **自定义开局页面内**：顶部 **🪄 二次修改** 按钮，或基础设定区的 **🪄 AI 二次修改** 操作栏，都会直接进入「🪄 二次修改」页签；AI 以当前界面内容为底稿重写并自动回填当前界面，可连续多轮修改；
    - 在「造物 → 开局拼接」的 AI 一键生成卡片下方直接填写「修改要求」并点 **🪄 AI 二次修改**；生成完成后切到「面板」页，也可点 **🪄 二次修改** 跳回并聚焦修改框；
-   - 内嵌的「✨ AI 自助生成」工作台在「✓ 已生成」结果卡片里同样有「🪄 二次修改」输入框；
+   - 内嵌的「✨ AI 自助生成」工作台在「✓ 已生成」结果卡片里同样有「🪄 二次修改」输入框，并新增可基于**当前自定义开局页面**修改的独立「🪄 二次修改」页签；
    - 修改会以当前开局为底稿，未提到的内容尽量保持原样，可连续多轮修改；修改后的产物仍按同品质最低档入库。
 5. **世界书自动挑选与手动补充（「世界书」页）**：
    - 默认开启 **🤖 自动挑选**：生成时按任务与当前掷骰/构想匹配条目；只读取绑定卡里**已启用**的条目，未启用条目在读库阶段即被排除；
@@ -82,7 +85,7 @@
 ## 三、主要 API（`window.DestinyOpening`）
 
 - `DestinyOpening.rollCharacterProfile` / `rollReincarnationPoints` / `calcCustomStartCost` / `resolveTalentSpec`：严格对齐原版自定义开局与 DLC 公式 Roll 属性、设定与转生点
-- `DestinyOpening.presets`：`list / get / save / rename / duplicate / remove / fromBundle / toBundle / capture / applyToUI / exportJson / importJson`
+- `DestinyOpening.presets`：`list / get / save / rename / duplicate / remove / fromBundle / toBundle / capture / captureFromStore / applyToUI / exportJson / importJson`
 - `DestinyOpening.seventhTier`：`forge(bundle, opts) / buildAscension(stage, opts) / audit(bundle) / injectAscension(asc, opts) / createPreset(opts) / savePreset(opts)`；`stage` 取 `new / consolidated / kingdom`
 - `DestinyOpening.ascension.injectOnly(asc, opts)`：只写 `stat_data.主角.登神长阶`，不动世界 / 任务 / 新闻 / 关系
 - `DestinyOpening.zaowu`：在原有模板 API 基础上新增 `library.{list, add, remove, update, merge, match, pick}`、`ascension.{list, add, update, remove, splice, removeFromBundle, has, normalize, validate, partKinds, partLabel, partsOf, validatePart, validateEntry, collectPart, applyPart}`、`mvu.{statData, owners, list, collect, collectCategory, ascensionPayload, collectAscension, isCollected, isAscensionCollected}`（`list / collectCategory` 第三参可传 `ownerId`，如 `npc:芙蕾雅`，默认 `hero`）与 `runtime.{start, stop, status, activeEnhancer}`
