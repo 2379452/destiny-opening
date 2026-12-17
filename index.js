@@ -1,5 +1,5 @@
 /* =============================================================
- * 命定开局生成器 / Destiny Opening Forge v2.11.1
+ * 命定开局生成器 / Destiny Opening Forge v2.12.0
  * 世界观：命定之诗与黄昏之歌 v4.3（复兴纪元 488 · 阿斯塔利亚）
  *
  * 扩展用法：整个文件夹放进
@@ -22,7 +22,7 @@
  * 经济价格修正补丁(5x3-无芯之花)（取代本体《经济价格指南》）
  * ============================================================= */
 
-const VERSION = '2.11.1';
+const VERSION = '2.12.0';
 
 /* 原生自定义开局 1.2.5 同品质最低档转生点消耗与默认资源基址 */
 const CUSTOM_START_DEFAULT_ASSET_BASE = 'https://cdn.poem-of-destiny.com/assets/1.2.5/frontend';
@@ -1032,6 +1032,37 @@ const BUILTIN_PROMPTS = [
       '{{referenceBlock}}',
       '{{loreBlock}}',
       '请直接输出开局剧情 JSON 对象。',
+    ].join('\n'),
+  },
+  {
+    id: 'single_item_revise',
+    name: 'AI 单项二次修改',
+    desc: '在已生成的单项条目（主角设定 / 装备 / 道具 / 技能 / 资产 / 伙伴 / 开局剧情）JSON 上按一句话要求二次修改，未提到的字段尽量保持原样。',
+    system: [
+      '你是《命定之诗与黄昏之歌》的单项条目修订师。用户会给出「当前条目 JSON」和「修改要求」，请在当前条目的基础上修订并输出修改后的完整单个 JSON 对象。',
+      '修订原则：',
+      '1) 以当前条目为底稿，只改用户要求修改的部分；未提到的字段（如名称、品质、类型、标签、词条、描述、属性、种族、层级、外貌、背景等）尽量原样保留，不要无端重写或遗漏；',
+      '2) 若修改要求与当前设定冲突（例如要求升级品质、调整层级、改名或替换词条），以用户的修改要求为准；',
+      '3) 必须严格遵守用户提供的世界书原文中的数值上限、品质效果限定、生命层级、种族与势力设定；',
+      '4) 转生点规则：装备/道具/技能/资产的 cost 统一填当前（或修改后）品质对应的最低档（common:5 / uncommon:20 / rare:35 / epic:80 / legendary:150 / mythic:300 / only:666），伙伴按生命层级填同档（一5 / 二20 / 三35 / 四80 / 五150 / 六300 / 七666）；',
+      '5) 若目标为「主角设定（character）」，talentLevel 必须为 平庸(base之和20)|普通(22)|出众(25)|卓越(28)|天纵奇才(30) 之一，basePoints 单项 0-6，attributePoints 之和等于 level-1；若 level=25（第七层级），五维最终值（basePoints+6+attributePoints）每项不得超过 20，且法则 1~2 条（神国可留空）；',
+      '6) 若目标为「开局剧情（background）」，禁止在 description 中出现 Lv 等级数字、HP/MP/SP 数值、生命层级标签词或行动选项列表；',
+      '7) 只能输出一个合法的 JSON 对象，严格匹配目标类别的 JSON Schema，禁止输出任何解释或多余文本。',
+    ].join('\n'),
+    user: [
+      '【目标类别】{{targetLabel}}（{{target}}）',
+      '【修改要求】{{changes}}',
+      '',
+      '【当前条目 JSON（必须以此为底稿）】',
+      '{{current}}',
+      '{{rarityHint}}',
+      '{{contextBlock}}',
+      '{{referenceBlock}}',
+      '',
+      '【必须严格匹配的 JSON Schema】',
+      '{{schema}}',
+      '{{loreBlock}}',
+      '请直接输出修改后的完整 {{targetLabel}} JSON 对象。',
     ].join('\n'),
   },
 ];
@@ -5301,6 +5332,243 @@ async function generateSingleItemWithAI(target, idea, opts) {
   return forgeZaowuItemWithAI(target, idea, opts);
 }
 
+/* ---------- AI 单项二次修改（基于已生成的单项 JSON 再改一轮） ---------- */
+const SINGLE_CHARACTER_SCHEMA_HINT = JSON.stringify({
+  name: '主角名',
+  age: 18,
+  gender: '男|女|自定义',
+  race: '种族',
+  identity: '身份',
+  startLocation: '五层地理坐标',
+  level: 1,
+  talentLevel: '平庸|普通|出众|卓越|天纵奇才',
+  basePoints: { 力量: 5, 敏捷: 5, 体质: 4, 智力: 4, 精神: 4 },
+  attributePoints: { 力量: 0, 敏捷: 0, 体质: 0, 智力: 0, 精神: 0 },
+  money: 100,
+  reincarnationPoints: 1000,
+  destinyPoints: 0,
+  登神长阶: { 是否开启: false, 要素: {}, 权能: {}, 法则: {}, 神位: '', 神国: { 名称: '', 描述: '' } },
+}, null, 2);
+
+function extractCurrentSingleItem(target, input) {
+  if (!isPlainObject(input)) return null;
+  if (target === 'character') {
+    if (isPlainObject(input.character)) return input.character;
+    if (isPlainObject(input.payload)) return input.payload;
+    return input;
+  }
+  if (isPlainObject(input.payload)) return input.payload;
+  return input;
+}
+
+function unwrapSingleRevisionPayload(target, parsed) {
+  if (!isPlainObject(parsed)) return null;
+  const keys = target === 'character'
+    ? ['character', 'payload', 'data']
+    : [target, 'payload', 'item', 'data'];
+  for (const key of keys) {
+    if (isPlainObject(parsed[key])) {
+      const ownKeys = Object.keys(parsed);
+      if (ownKeys.length <= 2 && !parsed.name && !parsed.名称 && !parsed.description && !parsed.描述) {
+        return parsed[key];
+      }
+    }
+  }
+  return parsed;
+}
+
+function mergeRevisedCharacterProfile(currentChar, parsedInput, opts) {
+  const parsed = unwrapSingleRevisionPayload('character', parsedInput);
+  if (!isPlainObject(parsed) || !Object.keys(parsed).length) {
+    throw new Error('模型返回内容不是有效的主角设定结构');
+  }
+  const hasKey = (obj, key) => Object.prototype.hasOwnProperty.call(obj || {}, key);
+  const ch = Object.assign({}, currentChar, parsed);
+  ['basePoints', 'attributePoints'].forEach(k => {
+    if (isPlainObject(parsed[k])) {
+      ch[k] = Object.assign({}, isPlainObject(currentChar[k]) ? currentChar[k] : {}, parsed[k]);
+    }
+  });
+  if (hasKey(parsed, '登神长阶') || hasKey(parsed, 'stairway')) {
+    const rawAsc = hasKey(parsed, '登神长阶') ? parsed['登神长阶'] : parsed.stairway;
+    const lv = Math.max(1, Math.min(25, Number(ch.level) || 1));
+    if (typeof normalizeAscension === 'function') {
+      const norm = normalizeAscension(rawAsc, lv);
+      ch['登神长阶'] = norm;
+      if (typeof ascensionToCustomStartStairway === 'function') {
+        ch.stairway = ascensionToCustomStartStairway(norm, lv);
+      }
+    }
+  }
+  return normalizeCharacterProfileFromAI(ch, opts);
+}
+
+function mergeRevisedZaowuPayload(kind, currentPayload, parsedInput, opts) {
+  opts = opts || {};
+  const parsed = unwrapSingleRevisionPayload(kind, parsedInput);
+  if (!isPlainObject(parsed) || !Object.keys(parsed).length) {
+    throw new Error('模型返回内容不是有效的造物结构');
+  }
+  const merged = Object.assign({}, currentPayload, parsed);
+  if (kind === 'partner') {
+    if (isPlainObject(parsed.attributes) && isPlainObject(currentPayload.attributes)) {
+      merged.attributes = Object.assign({}, currentPayload.attributes, parsed.attributes);
+    }
+    if (isPlainObject(parsed.stairway) && isPlainObject(currentPayload.stairway)) {
+      merged.stairway = Object.assign({}, currentPayload.stairway, parsed.stairway);
+    }
+  }
+  if (typeof normalizeGeneratedZaowuPayload === 'function') {
+    return normalizeGeneratedZaowuPayload(kind, merged, {
+      targetRarity: opts.forceRarity ? opts.rarity : undefined,
+      targetTier: opts.forceTier ? opts.partnerTier : undefined,
+      preserveCost: opts.useLowestCost === false,
+    });
+  }
+  return Object.assign({}, merged, { isCustom: true });
+}
+
+async function reviseSingleItemWithAI(target, currentInput, changes, opts) {
+  opts = opts || {};
+  const isCharacter = target === 'character';
+  if (!isCharacter && !ZAOWU_LISTS.includes(target)) {
+    return { ok: false, reason: '未知单项类别：' + target };
+  }
+  const instruction = String(changes || '').trim();
+  if (!instruction) return { ok: false, reason: '请填写二次修改要求' };
+
+  const currentItem = extractCurrentSingleItem(target, currentInput);
+  if (!currentItem) return { ok: false, reason: '当前没有可修改的单项结果' };
+
+  const labels = {
+    character: '主角设定',
+    equipment: '装备',
+    item: '道具',
+    asset: '资产',
+    skill: '技能',
+    partner: '伙伴',
+    background: '开局剧情',
+  };
+  const targetLabel = labels[target] || target;
+  const lore = opts.loreText != null
+    ? { text: String(opts.loreText || ''), route: null }
+    : await resolveLoreForTask(target, {
+      idea: (currentItem.name || targetLabel) + ' · 修改：' + instruction,
+      bundle: opts.bundle,
+      maxChars: opts.loreMaxChars,
+      loreContext: opts.loreContext,
+    });
+  const loreText = lore.text;
+  if (!opts.skipRecord) {
+    recordLoreRound('AI 单项二次修改 · ' + targetLabel + ' · ' + instruction.slice(0, 12), { route: lore.route, ctx: lore.ctx });
+  }
+  const loreBlock = loreText ? '\n【指定世界书条目（必须遵守）】\n' + loreText + '\n' : '';
+
+  const ctxSummary = resolveCurrentAiContext(opts);
+  const contextBlock = ctxSummary ? '\n【当前开局设定上下文（供参考）】\n' + ctxSummary + '\n' : '';
+  const rarityHint = !isCharacter && (opts.forceRarity || opts.forceTier)
+    ? buildRarityAndTierHint(target, opts)
+    : '';
+
+  let refInfo = null;
+  const shouldLearn = isCharacter ? (opts.learnNativePresets === true) : (opts.learnNativeExamples === true);
+  if (shouldLearn && typeof buildNativePresetLearningBlock === 'function') {
+    try {
+      refInfo = await buildNativePresetLearningBlock({
+        mode: 'item',
+        kind: target,
+        targetRarity: opts.forceRarity ? opts.rarity : undefined,
+        targetTier: opts.forceTier ? opts.partnerTier : undefined,
+        nativePresetIds: opts.nativePresetIds,
+        includeSavedPresets: opts.includeSavedPresets !== false,
+        includeBaseInfo: isCharacter,
+        includeItemExamples: !isCharacter,
+        fetcher: opts.fetcher,
+        skipNetwork: opts.skipNetwork,
+        nativeData: opts.nativeData,
+      });
+    } catch (e) { refInfo = null; }
+  }
+  const referenceBlock = (refInfo && refInfo.text) ? '\n' + refInfo.text + '\n' : '';
+  const schema = isCharacter
+    ? SINGLE_CHARACTER_SCHEMA_HINT
+    : ((typeof ZAOWU_SCHEMA_HINTS !== 'undefined' && ZAOWU_SCHEMA_HINTS[target]) || '{}');
+
+  const prompt = renderPrompt('single_item_revise', {
+    target,
+    targetLabel,
+    changes: instruction,
+    current: JSON.stringify(currentItem, null, 2),
+    rarityHint,
+    contextBlock,
+    referenceBlock,
+    schema,
+    loreBlock,
+  });
+  appendExtraBlocksToPrompt(prompt, [rarityHint, contextBlock, referenceBlock]);
+
+  lastLlmError = '';
+  try {
+    const out = await complete({
+      messages: prompt.messages,
+      temperature: opts.temperature,
+      maxTokens: opts.maxTokens || (isCharacter ? 1400 : 1600),
+      signal: opts.signal,
+    });
+    const rawParsed = extractJsonFromText(out.text);
+
+    if (isCharacter) {
+      const character = mergeRevisedCharacterProfile(currentItem, rawParsed, opts);
+      return {
+        ok: true,
+        kind: 'character',
+        character,
+        revise: { instruction },
+        learnedSummary: (refInfo && refInfo.labels) || [],
+        loreRoute: summarizeLoreRoute(lore),
+        raw: out,
+      };
+    }
+
+    const payload = mergeRevisedZaowuPayload(target, currentItem, rawParsed, opts);
+    if (typeof checkZaowuPayload === 'function' && !checkZaowuPayload(target, payload)) {
+      lastLlmError = '二次修改后的 JSON 未通过命定造物字段校验';
+      return { ok: false, reason: lastLlmError, payload, raw: out };
+    }
+
+    let savedToLibrary = false;
+    let libraryAdded = false;
+    let libraryReason = '';
+    if (opts.saveToLibrary !== false && typeof zaowuAddLibraryEntry === 'function') {
+      try {
+        const addRes = await zaowuAddLibraryEntry(target, payload);
+        savedToLibrary = !!addRes.ok;
+        libraryAdded = !!addRes.added;
+        libraryReason = addRes.reason || '';
+      } catch (libErr) {
+        savedToLibrary = false;
+        libraryReason = libErr && libErr.message ? libErr.message : String(libErr);
+      }
+    }
+
+    return {
+      ok: true,
+      kind: target,
+      payload,
+      savedToLibrary,
+      libraryAdded,
+      libraryReason,
+      revise: { instruction },
+      learnedSummary: (refInfo && refInfo.labels) || [],
+      loreRoute: summarizeLoreRoute(lore),
+      raw: out,
+    };
+  } catch (e) {
+    lastLlmError = e && e.message ? e.message : String(e);
+    return { ok: false, reason: lastLlmError };
+  }
+}
+
 async function generatePartnerWithAI(idea, opts) {
   return forgeZaowuItemWithAI('partner', idea, opts);
 }
@@ -8181,6 +8449,8 @@ class FoeAiStudioModal {
       learnExamples: true,
       selectedNativeIds: new Set(),
       result: null,
+      reviseText: '',
+      reviseRounds: 0,
     };
 
     this.apiTestMsg = '';
@@ -8788,6 +9058,8 @@ class FoeAiStudioModal {
         if (this.busy) return;
         st.target = t.id;
         st.result = null;
+        st.reviseText = '';
+        st.reviseRounds = 0;
         this.render();
       }, 'foe-ai-pill' + (st.target === t.id ? ' active' : ''));
       pills.append(btn);
@@ -8845,11 +9117,47 @@ class FoeAiStudioModal {
     if (st.result) {
       const res = st.result;
       const card = foeEl(doc, 'div', 'foe-ai-card foe-ai-preview');
+      const revisePlaceholderMap = {
+        character: '例如：改成精灵女性 Lv.5，天赋改为出众，保留现有起点与身份',
+        equipment: '例如：品质升到稀有，把火焰伤害改成寒冰减速，保留原本造型描述',
+        item: '例如：数量改成 3 个，增加解除中毒的效果，保持普通品质',
+        asset: '例如：扩建一间炼金密室并补充每月产出说明，保留原有地段',
+        skill: '例如：改为被动触发或降低 MP 消耗，保留核心机制',
+        partner: '例如：性格改得更温和一点，提升到第二层级 Lv.6，保留原有外貌与背景',
+        background: '例如：改成雨夜客栈偶遇，语气更克制，保留当前人物关系',
+      };
+      const buildSingleReviseBox = () => {
+        const reviseWrap = foeEl(doc, 'div', 'foe-ai-card');
+        reviseWrap.style.marginTop = '8px';
+        reviseWrap.style.marginBottom = '0';
+        const reviseHead = foeEl(doc, 'div', 'foe-ai-cardhead');
+        reviseHead.append(
+          foeEl(doc, 'b', '', `🪄 二次修改当前${targetMeta.label}`),
+          foeEl(doc, 'span', 'foe-ai-badge' + (st.reviseRounds ? ' ok' : ''), st.reviseRounds ? `已改 ${st.reviseRounds} 轮，可继续` : '可连续多轮修改')
+        );
+        const reviseIn = foeEl(doc, 'textarea', 'foe-textarea');
+        reviseIn.placeholder = revisePlaceholderMap[st.target] || '输入想调整的部分，未提到的字段尽量保持原样';
+        reviseIn.value = st.reviseText || '';
+        reviseIn.style.minHeight = '64px';
+        reviseIn.addEventListener('input', () => { st.reviseText = reviseIn.value; });
+        const reviseRow = foeEl(doc, 'div', 'foe-ai-row');
+        const reviseBtn = foeBtn(doc, this.busy && this.busyKind === 'revise-single' ? '⏳ AI 正在二次修改…' : '🪄 AI 二次修改', () => this.runReviseSingle(), 'foe-primary');
+        reviseBtn.disabled = this.busy;
+        const reviseClearBtn = foeBtn(doc, '清空要求', () => {
+          if (this.busy) return;
+          st.reviseText = '';
+          this.render();
+        });
+        reviseClearBtn.disabled = this.busy;
+        reviseRow.append(reviseBtn, reviseClearBtn);
+        reviseWrap.append(reviseHead, reviseIn, reviseRow);
+        return reviseWrap;
+      };
       if (st.target === 'character' && res.character) {
         const ch = res.character;
         const head = foeEl(doc, 'div', 'foe-ai-cardhead');
         head.append(
-          foeEl(doc, 'b', '', `✓ 主角设定：${ch.name}`),
+          foeEl(doc, 'b', '', `✓ ${st.reviseRounds ? `已二次修改 ${st.reviseRounds} 轮 · ` : ''}主角设定：${ch.name}`),
           foeEl(doc, 'span', 'foe-ai-badge ok', `Lv.${ch.level} · ${ch.talentLevel}`)
         );
         const lines = [
@@ -8877,13 +9185,13 @@ class FoeAiStudioModal {
           }), 'foe-primary'),
           foeBtn(doc, '↺ 重新生成', () => this.runGenerateSingle())
         );
-        card.append(head, foeEl(doc, 'div', 'foe-message foe-muted', lines.join('\n')), actRow);
+        card.append(head, foeEl(doc, 'div', 'foe-message foe-muted', lines.join('\n')), buildSingleReviseBox(), actRow);
       } else if (res.payload) {
         const p = res.payload;
         const head = foeEl(doc, 'div', 'foe-ai-cardhead');
         const costTag = st.target === 'background' ? '无转生点消耗' : `同品质最低档 ${p.cost} 点`;
         head.append(
-          foeEl(doc, 'b', '', `✓ ${p.name}`),
+          foeEl(doc, 'b', '', `✓ ${st.reviseRounds ? `已二次修改 ${st.reviseRounds} 轮：` : ''}${p.name}`),
           foeEl(doc, 'span', 'foe-ai-badge ok', (res.savedToLibrary ? `已存入自定义${ZAOWU_LABELS[st.target]} · ` : '') + costTag)
         );
         const lines = [];
@@ -8917,15 +9225,16 @@ class FoeAiStudioModal {
         const fold = foeEl(doc, 'details');
         fold.style.marginTop = '8px';
         fold.append(foeEl(doc, 'summary', 'foe-muted', '查看 JSON'), foeEl(doc, 'pre', 'foe-ai-json', JSON.stringify(p, null, 2)));
-        card.append(head, foeEl(doc, 'div', 'foe-message foe-muted', lines.join('\n')), actRow, fold);
+        card.append(head, foeEl(doc, 'div', 'foe-message foe-muted', lines.join('\n')), buildSingleReviseBox(), actRow, fold);
       }
       body.append(card);
     }
 
     if (this.busy) {
-      footer.append(foeBtn(doc, '取消生成', () => { this.cancelBusy(); this.render(); }));
+      footer.append(foeBtn(doc, this.busyKind === 'revise-single' ? '取消修改' : '取消生成', () => { this.cancelBusy(); this.render(); }));
     }
-    const genBtn = foeBtn(doc, this.busy ? `⏳ 正在生成${targetMeta.label}…` : `✨ AI 生成${targetMeta.label}`, () => this.runGenerateSingle(), 'foe-primary');
+    const singleBusyText = this.busyKind === 'revise-single' ? `⏳ 正在二次修改${targetMeta.label}…` : `⏳ 正在生成${targetMeta.label}…`;
+    const genBtn = foeBtn(doc, this.busy ? singleBusyText : `✨ AI 生成${targetMeta.label}`, () => this.runGenerateSingle(), 'foe-primary');
     genBtn.disabled = this.busy;
     footer.append(genBtn, foeBtn(doc, '关闭', () => this.dlg.close()));
   }
@@ -8940,6 +9249,7 @@ class FoeAiStudioModal {
     }
     const st = this.single;
     this.busy = true;
+    this.busyKind = 'generate-single';
     this.abortCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     this.render();
     try {
@@ -8958,12 +9268,14 @@ class FoeAiStudioModal {
         this.notice('生成失败：' + r.reason, 'error');
       } else {
         st.result = r;
+        st.reviseText = '';
+        st.reviseRounds = 0;
         this.enh.refresh();
         if (st.target === 'character') {
-          this.notice('已生成主角基础设定，请确认后点击应用', 'success');
+          this.notice('已生成主角基础设定，可直接二次修改或点击应用', 'success');
         } else {
           const msg = r.savedToLibrary
-            ? `已生成「${r.payload.name}」并先存入自定义${ZAOWU_LABELS[st.target]}（${st.target === 'background' ? '无点耗' : r.payload.cost + '点'}）`
+            ? `已生成「${r.payload.name}」并先存入自定义${ZAOWU_LABELS[st.target]}（${st.target === 'background' ? '无点耗' : r.payload.cost + '点'}），可继续二次修改`
             : `已生成「${r.payload.name}」（未入库：${r.libraryReason || '无宿主'}）`;
           this.notice(msg, 'success');
         }
@@ -8974,6 +9286,71 @@ class FoeAiStudioModal {
       }
     } finally {
       this.busy = false;
+      this.busyKind = '';
+      this.abortCtrl = null;
+      if (this.dlg) this.render();
+    }
+  }
+
+  async runReviseSingle() {
+    if (this.busy) return;
+    if (this.providerReady().id === 'none') {
+      this.notice('请先在「接口与世界书」页配置模型或切到酒馆连接预设/主 API', 'warning');
+      this.tab = 'api';
+      if (!this.loreInfo && !this.loreLoading) this.refreshLoreInfo();
+      this.render();
+      return;
+    }
+    const st = this.single;
+    const currentItem = st.result && (st.target === 'character' ? st.result.character : st.result.payload);
+    if (!currentItem) {
+      this.notice('请先生成一项内容，再进行二次修改', 'warning');
+      return;
+    }
+    const instruction = String(st.reviseText || '').trim();
+    if (!instruction) {
+      this.notice('请先填写二次修改要求', 'warning');
+      return;
+    }
+    this.busy = true;
+    this.busyKind = 'revise-single';
+    this.abortCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    this.render();
+    try {
+      const r = await reviseSingleItemWithAI(st.target, currentItem, instruction, {
+        useCurrentContext: st.useContext,
+        learnNativeExamples: st.learnExamples,
+        learnNativePresets: st.learnExamples,
+        nativePresetIds: Array.from(st.selectedNativeIds),
+        saveToLibrary: true,
+        useLowestCost: true,
+        signal: this.abortCtrl ? this.abortCtrl.signal : undefined,
+      });
+      if (!r.ok) {
+        this.notice('二次修改失败：' + r.reason, 'error');
+      } else {
+        st.result = r;
+        st.reviseText = '';
+        st.reviseRounds = (Number(st.reviseRounds) || 0) + 1;
+        this.enh.refresh();
+        const loreNote = r.loreRoute && r.loreRoute.pickedCount ? `，带上世界书 ${r.loreRoute.pickedCount} 条` : '';
+        if (st.target === 'character') {
+          this.notice(`主角设定二次修改成功（第 ${st.reviseRounds} 轮）${loreNote}，请确认后点击应用`, 'success');
+        } else {
+          const costNote = st.target === 'background' ? '无点耗' : `${r.payload.cost}点`;
+          const msg = r.savedToLibrary
+            ? `二次修改成功（第 ${st.reviseRounds} 轮）：「${r.payload.name}」已按最低档存入自定义${ZAOWU_LABELS[st.target]}（${costNote}）${loreNote}`
+            : `二次修改成功（第 ${st.reviseRounds} 轮）：「${r.payload.name}」（未入库：${r.libraryReason || '无宿主'}）${loreNote}`;
+          this.notice(msg, 'success');
+        }
+      }
+    } catch (e) {
+      if (!(e && e.name === 'AbortError')) {
+        this.notice('二次修改出错：' + (e && e.message ? e.message : e), 'error');
+      }
+    } finally {
+      this.busy = false;
+      this.busyKind = '';
       this.abortCtrl = null;
       if (this.dlg) this.render();
     }
@@ -15966,6 +16343,8 @@ function renderForgePending() {
   const effStr = (p.effect && typeof p.effect === 'object') ? effectText(p.effect) : '';
   const desc = p.description || p.描述 || p.backgroundInfo || '';
   const rawJson = typeof f.rawJson === 'string' ? f.rawJson : JSON.stringify(p, null, 2);
+  const reviseRounds = Number(f.reviseRounds) || 0;
+  const reviseText = typeof f.reviseText === 'string' ? f.reviseText : '';
   host.innerHTML = `
     <div class="do-forge-pending">
       <div class="do-zw-head">
@@ -15975,11 +16354,21 @@ function renderForgePending() {
           ${rar ? `<em class="do-badge do-badge-base">${esc(rar)}</em>` : ''}
           ${typeLabel ? `<em class="do-badge do-badge-custom">${esc(typeLabel)}</em>` : ''}
           ${p.cost != null ? `<em class="do-badge do-badge-dlc">${p.cost} 点</em>` : ''}
+          ${reviseRounds ? `<em class="do-badge do-badge-custom">已二次修改 ${reviseRounds} 轮</em>` : ''}
         </div>
       </div>
       ${effStr ? `<div class="do-zw-meta" style="margin-top:4px">${esc(effStr)}</div>` : ''}
       ${desc ? `<div class="do-zw-desc" style="margin-top:4px">${esc(desc)}</div>` : ''}
       <textarea class="do-textarea do-json" data-forge-preview rows="6" spellcheck="false">${esc(rawJson)}</textarea>
+      <div class="do-ai-revise" data-forge-revise-box>
+        <div class="do-cardtitle">🪄 单项二次修改 <span class="do-tag">${reviseRounds ? `已改 ${reviseRounds} 轮 · 可继续` : '基于上方条目'}</span></div>
+        <label class="do-field"><span>修改要求</span>
+          <textarea class="do-input" data-forge-revise rows="2" spellcheck="false" placeholder="例如：品质升到稀有、把火伤改成寒冰减速、保留原本名称与造型">${esc(reviseText)}</textarea></label>
+        <div class="do-actions">
+          <button class="do-mini primary" data-act="ai-forge-revise">🪄 AI 二次修改</button>
+          <button class="do-mini" data-act="ai-forge-revise-clear">清空要求</button>
+        </div>
+      </div>
       <div class="do-actions" style="margin-top:8px">
         <button class="do-mini primary" data-act="ai-forge-save">${f.saved ? '✓ 已存入（再次校验存入）' : '💾 存入造物库'}</button>
         <button class="do-mini primary" data-act="ai-forge-save-splice">🧩 存入并拼入开局</button>
@@ -16861,6 +17250,8 @@ async function onAction(act, el) {
             payload: r.payload,
             rawJson: JSON.stringify(r.payload, null, 2),
             saved: !!r.savedToLibrary,
+            reviseRounds: 0,
+            reviseText: '',
           };
           UI.state.zwKind = kind;
           runUiAsync(renderZaowuSubTab());
@@ -16905,6 +17296,68 @@ async function onAction(act, el) {
         toast(r.added ? `已存入自定义${ZAOWU_LABELS[kind]}` : r.reason, 3200);
       }
       runUiAsync(renderZaowuSubTab());
+      break;
+    }
+    case 'ai-forge-revise': {
+      if (UI.state.busy) { toast('AI 正在处理中，请稍候…'); break; }
+      if (getProviderInfo().id === 'none') { toast('请先在 ⚙ 设置 → 接口 里配置模型，或切到酒馆连接预设/主 API'); openSettings('api'); break; }
+      const f = UI.state.aiForged;
+      if (!f || !f.payload) { toast('请先生成一条造物，再进行二次修改'); break; }
+      const ta = UI.root.querySelector('[data-forge-revise]');
+      const changes = (ta && ta.value || '').trim();
+      if (!changes) {
+        toast('请先填写二次修改要求');
+        if (ta && typeof ta.focus === 'function') ta.focus();
+        break;
+      }
+      let currentPayload = f.payload;
+      const previewEl = UI.root.querySelector('[data-forge-preview]');
+      if (previewEl && previewEl.value.trim()) {
+        try { currentPayload = JSON.parse(previewEl.value); }
+        catch (e) { toast('上方预览 JSON 格式有误，请修正后再二次修改：' + e.message, 3800); break; }
+      }
+      toast('AI 正在按你的要求二次修改当前造物…', 6000);
+      setBusy(true, el);
+      try {
+        const r = await reviseSingleItemWithAI(f.kind, currentPayload, changes, {
+          saveToLibrary: true,
+          useLowestCost: true,
+          learnNativeExamples: true,
+          bundle: UI.state.bundle || null,
+        });
+        if (r.ok || r.payload) {
+          const nextRounds = r.ok ? (Number(f.reviseRounds) || 0) + 1 : (Number(f.reviseRounds) || 0);
+          UI.state.aiForged = {
+            kind: f.kind,
+            payload: r.payload,
+            rawJson: JSON.stringify(r.payload, null, 2),
+            saved: !!r.savedToLibrary,
+            reviseRounds: nextRounds,
+            reviseText: r.ok ? '' : changes,
+          };
+          UI.state.zwKind = f.kind;
+          runUiAsync(renderZaowuSubTab());
+          const loreNote = r.loreRoute && r.loreRoute.pickedCount ? `，带上世界书 ${r.loreRoute.pickedCount} 条` : '';
+          if (r.ok && r.savedToLibrary) {
+            toast(`二次修改完成（第 ${nextRounds} 轮），已按最低档存入自定义${ZAOWU_LABELS[f.kind]}：${r.payload.name}${loreNote}`, 4000);
+          } else {
+            toast(r.ok ? `二次修改完成（第 ${nextRounds} 轮，未连接角色卡，暂未写入自定义类）${loreNote}` : '二次修改已返回但部分字段需手改：' + r.reason, 4200);
+          }
+        } else {
+          toast('二次修改失败：' + r.reason, 4200);
+        }
+      } finally {
+        setBusy(false, el);
+      }
+      break;
+    }
+    case 'ai-forge-revise-clear': {
+      const ta = UI.root.querySelector('[data-forge-revise]');
+      if (ta) {
+        ta.value = '';
+        if (typeof ta.focus === 'function') ta.focus();
+      }
+      if (UI.state.aiForged) UI.state.aiForged.reviseText = '';
       break;
     }
     case 'ai-forge-discard': {
@@ -18026,6 +18479,7 @@ const DestinyOpening = {
     generatePartner: generatePartnerWithAI,
     generateCharacter: generateCharacterProfileWithAI,
     generateSingle: generateSingleItemWithAI,
+    reviseSingle: reviseSingleItemWithAI,
     extractJson: extractJsonFromText,
   },
 
